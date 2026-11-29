@@ -85,3 +85,22 @@
 /* standalone viewing (pages opened via /files/...) */
 body{background:#1c1d1f;color:#eee;font-family:system-ui,-apple-system,sans-serif;margin:0;padding:28px 32px}
 body>h2{font-size:24px;margin:0 0 6px;color:#fff} body>.subtitle{color:#aaa;margin:0 0 10px}
+/* --- user feedback rules (2026-11-29) --- */
+/* 1. buttons never wrap: one line, ellipsis as last resort; pairs stack when tight */
+.btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:48px;max-width:100%}
+.btn.sm{min-height:40px}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px}
+.btn-row>.btn{flex:1 1 150px}
+/* 3. menu rows: real breathing room between photo and text */
+.row{gap:16px;padding:14px 16px}
+.row b{line-height:1.25}
+.row .d{margin:4px 0 8px;line-height:1.4}
+/* 2. owner UI: phone-first, larger, higher-contrast text */
+.owner{font-size:18px}
+.owner .muted{color:#3F4A45}
+.owner .btn{min-height:54px;font-size:17px;border-radius:14px}
+.owner .btn.sm{min-height:46px;font-size:16px}
+.owner .pill{font-size:14.5px;padding:5px 11px}
+.owner .topbar b{font-size:20px}
+.owner .field label{font-size:16px}.owner .field .in{font-size:18px;padding:14px 16px}
+.owner p,.owner .field .hint,.owner .field .err{font-size:16px!important;line-height:1.45}
