@@ -26,6 +26,6 @@
   --warn-tint: #FFF6E0;
   --ok: #1E7A4A;
   --ok-tint: #E4F3EA;
-  --font-display: 'Cabinet Grotesk', 'General Sans', system-ui, sans-serif;
-  --font-text: 'General Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font-cabinet-grotesk), system-ui, sans-serif;
+  --font-text: var(--font-general-sans), system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
