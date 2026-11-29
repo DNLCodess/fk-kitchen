@@ -5,12 +5,10 @@ import { Leaf } from '@/components/brand/leaf';
 import { ItemAddBar } from '@/components/menu/item-add-bar';
 import { MenuPhoto } from '@/components/menu/menu-photo';
 import { formatNaira } from '@/lib/money';
-import { storeCopy } from '@/lib/store-copy';
 import { getMenu, getMenuItem, getStoreSettings } from '@/server/catalog/menu';
-import { getStoreState } from '@/server/store/hours';
-
-export const revalidate = 60;
-export const dynamicParams = false;
+import type { MenuItem, StoreSettings } from '@/server/catalog/types';
+import { getStoreNow } from '@/server/store/now';
+import { Suspense } from 'react';
 
 export async function generateStaticParams() {
   return (await getMenu()).map((m) => ({ slug: m.slug }));
@@ -32,9 +30,6 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
   const { slug } = await props.params;
   const [item, settings] = await Promise.all([getMenuItem(slug), getStoreSettings()]);
   if (!item) notFound();
-  const now = new Date();
-  const state = getStoreState(now, settings);
-  const copy = storeCopy(state, now, settings.openTime, settings.closeTime);
 
   return (
     <main className="mx-auto w-full max-w-xl pb-32">
@@ -56,7 +51,14 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
         <p className="text-xl font-semibold">{formatNaira(item.priceKobo)}</p>
         {item.description && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{item.description}. Steamed in leaves the Ibadan way.</p>}
       </div>
-      <ItemAddBar item={item} canOrder={state.isOpen} closedMessage={copy.closed ?? 'Not taking orders'} />
+      <Suspense fallback={null}>
+        <ItemAddBarNow item={item} settings={settings} />
+      </Suspense>
     </main>
   );
+}
+
+async function ItemAddBarNow({ item, settings }: { item: MenuItem; settings: StoreSettings }) {
+  const { state, copy } = await getStoreNow(settings);
+  return <ItemAddBar item={item} canOrder={state.isOpen} closedMessage={copy.closed ?? 'Not taking orders'} />;
 }

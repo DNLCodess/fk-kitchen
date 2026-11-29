@@ -3,17 +3,22 @@ import { Hero } from '@/components/home/hero';
 import { FeaturedCard } from '@/components/menu/featured-card';
 import { MenuRow } from '@/components/menu/menu-row';
 import { SiteFooter } from '@/components/site/site-footer';
-import { storeCopy } from '@/lib/store-copy';
 import { getMenu, getStoreSettings } from '@/server/catalog/menu';
-import { getStoreState } from '@/server/store/hours';
+import { getStoreNow } from '@/server/store/now';
+import { Suspense } from 'react';
+import { HomeSkeleton } from '@/components/home/home-skeleton';
 
-export const revalidate = 60;
+export default function HomePage() {
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <Home />
+    </Suspense>
+  );
+}
 
-export default async function HomePage() {
+async function Home() {
   const [menu, settings] = await Promise.all([getMenu(), getStoreSettings()]);
-  const now = new Date();
-  const state = getStoreState(now, settings);
-  const copy = storeCopy(state, now, settings.openTime, settings.closeTime);
+  const { state, copy } = await getStoreNow(settings);
   const featured = menu.find((m) => m.isFeatured);
   const rest = menu.filter((m) => m !== featured);
 

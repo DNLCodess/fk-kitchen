@@ -36,7 +36,7 @@ export function FeaturedCard({ item, canOrder }: { item: MenuItem; canOrder: boo
               disabled={disabled}
               onClick={() => add(item.id)}
               aria-label={`Add ${item.name} to cart`}
-              className="h-10 rounded-xl bg-forest px-4 text-sm font-semibold text-white disabled:bg-[#C5CCC8]"
+              className="h-10 rounded-xl bg-forest px-4 text-sm font-semibold text-white disabled:bg-line disabled:text-ink-2"
             >
               Add
             </button>

@@ -26,7 +26,7 @@ export function ItemAddBar({ item, canOrder, closedMessage }: { item: MenuItem; 
             setQuantity(item.id, Math.min((cart.lines[item.id] ?? 0) + qty, maxQtyPerItem));
             setAdded(true);
           }}
-          className="h-12 min-w-0 flex-1 truncate rounded-xl bg-forest px-4 text-[15px] font-semibold text-white disabled:bg-[#E1E5E3] disabled:text-ink-3"
+          className="h-12 min-w-0 flex-1 truncate rounded-xl bg-forest px-4 text-[15px] font-semibold text-white disabled:bg-soft disabled:text-ink disabled:border disabled:border-line"
         >
           {label}
         </button>

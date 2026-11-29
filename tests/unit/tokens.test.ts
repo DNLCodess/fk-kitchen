@@ -37,3 +37,19 @@ describe('design tokens (spec §2a)', () => {
     expect(contrast(token('gold')!, token('forest-ink')!)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+test('every design-token colour used as a Tailwind class is registered in @theme', async () => {
+  const { readdirSync } = await import('node:fs');
+  const files = (readdirSync('src', { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => `src/${f}`);
+  const tokenNames = [...css.matchAll(/--([a-z0-9-]+):\s*#/g)].map((m) => m[1]);
+  const theme = readFileSync('src/app/globals.css', 'utf8');
+  const used = new Set<string>();
+  for (const f of files) {
+    const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/(?:^|[\s"'`:])(?:text|bg|border|ring|fill|stroke|outline)-([a-z][a-z0-9-]*?)(?:\/\d+)?(?=[\s"'`])/g)) {
+      if (tokenNames.includes(m[1])) used.add(m[1]);
+    }
+  }
+  const missing = [...used].filter((n) => !theme.includes(`--color-${n}:`));
+  expect(missing).toEqual([]);
+});
