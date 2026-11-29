@@ -5,7 +5,7 @@ import { LogoIntro } from '@/components/brand/logo-intro';
 import { INTRO_BOOT_SCRIPT } from '@/lib/intro';
 
 export const metadata: Metadata = {
-  title: { default: 'FK Kitchen — Moinmoin Alakowe, Ibadan', template: '%s | FK Kitchen' },
+  title: { default: 'FK Kitchen — Moinmoin Alakowe, Ibadan', template: '%s | FK Kitchen — Moinmoin in Ibadan' },
   description:
     'Order hot moinmoin from FK Kitchen, Old Ife Road, Ibadan. Steamed in leaves the Ibadan way. Delivery across Ibadan or pickup.',
 };
