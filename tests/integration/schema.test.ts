@@ -17,7 +17,8 @@ describe('live data shape (no exact business values: the owner edits these)', ()
     expect(error).toBeNull();
     expect(data!.length).toBeGreaterThan(0);
     for (const r of data!) {
-      expect(r.slug).toMatch(/^[a-z0-9-]+$/);
+      // Spec §2b: crawlable item URLs like /menu/egg-and-fish-moinmoin.
+      expect(r.slug).toMatch(/^[a-z0-9-]+-moinmoin$/);
       expect(Number(r.price_kobo)).toBeGreaterThan(0);
     }
   });
