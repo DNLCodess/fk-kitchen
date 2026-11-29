@@ -1,0 +1,39 @@
+import { describe, expect, test } from 'vitest';
+import { EMPTY_CART, addItem, cartCount, cartSubtotal, parseCart, setFulfillment, setQty } from '@/lib/cart';
+
+const menu = [
+  { id: 'egg-and-fish', priceKobo: 90000 },
+  { id: 'chicken', priceKobo: 100000 },
+];
+
+describe('cart', () => {
+  test('adding twice gives quantity 2', () => {
+    expect(addItem(addItem(EMPTY_CART, 'egg-and-fish'), 'egg-and-fish').lines).toEqual({ 'egg-and-fish': 2 });
+  });
+  test('setting quantity 0 removes the line', () => {
+    expect(setQty(addItem(EMPTY_CART, 'chicken'), 'chicken', 0).lines).toEqual({});
+  });
+  test('adding stops at the per-item cap', () => {
+    let c = EMPTY_CART;
+    for (let i = 0; i < 25; i++) c = addItem(c, 'chicken', 20);
+    expect(c.lines.chicken).toBe(20);
+  });
+  test('counts items and prices the subtotal from the menu', () => {
+    const c = setQty(setQty(EMPTY_CART, 'egg-and-fish', 2), 'chicken', 1);
+    expect(cartCount(c)).toBe(3);
+    expect(cartSubtotal(c, menu)).toBe(280000);
+  });
+  test('ignores unknown items in the subtotal', () => {
+    expect(cartSubtotal(setQty(EMPTY_CART, 'gone', 3), menu)).toBe(0);
+  });
+  test('remembers delivery or pickup', () => {
+    expect(EMPTY_CART.fulfillment).toBe('delivery');
+    expect(setFulfillment(EMPTY_CART, 'pickup').fulfillment).toBe('pickup');
+  });
+  test('parses stored carts defensively', () => {
+    expect(parseCart('{"lines":{"chicken":2},"fulfillment":"pickup"}')).toEqual({ lines: { chicken: 2 }, fulfillment: 'pickup' });
+    expect(parseCart('not json')).toEqual(EMPTY_CART);
+    expect(parseCart('{"lines":{"chicken":-4,"x":2.5,"y":"3"},"fulfillment":"teleport"}')).toEqual(EMPTY_CART);
+    expect(parseCart(null)).toEqual(EMPTY_CART);
+  });
+});
