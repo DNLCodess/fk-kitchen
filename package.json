@@ -11,9 +11,8 @@
     "test": "TZ=America/New_York vitest run -c vitest.config.ts",
     "test:int": "vitest run -c vitest.integration.config.ts",
     "test:e2e": "playwright test",
-    "db:start": "supabase start",
-    "db:reset": "supabase db reset",
-    "db:types": "supabase gen types typescript --local > src/lib/supabase/database.types.ts"
+    "db:types": "dotenv -e .env.local -- sh -c \"supabase gen types typescript --db-url \\\"$SUPABASE_DB_URL\\\" --schema public > src/lib/supabase/database.types.ts\"",
+    "db:push": "dotenv -e .env.local -- sh -c \"supabase db push --db-url \\\"$SUPABASE_DB_URL\\\" --include-seed\""
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -34,6 +33,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@next/env": "16.4.6",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@testing-library/dom": "^10.4.2",
@@ -43,6 +43,7 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "dotenv-cli": "^11.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "jsdom": "^31.0.1",

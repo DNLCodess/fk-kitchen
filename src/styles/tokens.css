@@ -1,0 +1,31 @@
+/* FK Kitchen design tokens (spec §2a, docs/design/mockups/fk.css) */
+:root {
+  --ink: #121614;
+  --ink-2: #5C6661;
+  --ink-3: #8A938F;
+  --owner-ink-2: #3F4A45; /* higher-contrast secondary text for the owner UI */
+  --line: #E6E9E7;
+  --bg-soft: #F4F6F5;
+  --forest: #1B3029;
+  --forest-ink: #13201E;
+  --forest-2: #24402F;
+  --on-forest: #C9D6CF;
+  --leaf-1: #4E8A5E;
+  --leaf-2: #376B47;
+  --leaf-vein: #D8EBDC;
+  --leaf-tint: #E7F2EA;
+  --gold: #F7C877;
+  --gold-deep: #D99A2B;
+  --gold-tint: #FFF3DC;
+  --gold-text: #6B4A0E;
+  --rust: #8A4B2A;
+  --rust-2: #B0683D;
+  --danger: #B42318;
+  --danger-tint: #FEF0EE;
+  --warn-text: #7A4A00;
+  --warn-tint: #FFF6E0;
+  --ok: #1E7A4A;
+  --ok-tint: #E4F3EA;
+  --font-display: 'Cabinet Grotesk', 'General Sans', system-ui, sans-serif;
+  --font-text: 'General Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
