@@ -8,29 +8,39 @@ const OPTIONS: Array<{ value: Fulfillment; label: string }> = [
   { value: 'pickup', label: 'Pickup' },
 ];
 
-export function DeliveryPickupSwitch({ kitchenAddress, prepMinutes }: { kitchenAddress: string; prepMinutes: number }) {
+/** Delivery / Pickup segmented control bound to the cart. `tone` matches the background it sits on. */
+export function FulfillmentToggle({ tone = 'dark', className = '' }: { tone?: 'dark' | 'light'; className?: string }) {
   const { cart, setMode } = useCart();
+  const track = tone === 'dark' ? 'bg-white/10' : 'bg-soft';
+  const idle = tone === 'dark' ? 'text-[var(--on-forest)]' : 'text-ink-2';
+  return (
+    <div role="radiogroup" aria-label="Delivery or pickup" className={`grid grid-cols-2 rounded-xl p-1 ${track} ${className}`}>
+      {OPTIONS.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={cart.fulfillment === o.value}
+          onClick={() => setMode(o.value)}
+          className={`h-10 rounded-[9px] text-sm font-semibold transition-colors ${
+            cart.fulfillment === o.value ? 'bg-white text-forest-ink shadow-sm' : idle
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function DeliveryPickupSwitch({ kitchenAddress, prepMinutes }: { kitchenAddress: string; prepMinutes: number }) {
+  const { cart } = useCart();
   const mode = cart.fulfillment;
   const directions = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(kitchenAddress)}`;
 
   return (
     <div className="max-w-md">
-      <div role="radiogroup" aria-label="Delivery or pickup" className="mb-2.5 grid grid-cols-2 rounded-xl bg-white/10 p-1">
-        {OPTIONS.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={mode === o.value}
-            onClick={() => setMode(o.value)}
-            className={`h-10 rounded-[9px] text-sm font-semibold transition-colors ${
-              mode === o.value ? 'bg-white text-forest-ink shadow-sm' : 'text-[var(--on-forest)]'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <FulfillmentToggle className="mb-2.5" />
       {mode === 'delivery' ? (
         <form className="flex items-center rounded-[14px] bg-white py-1.5 pr-1.5 pl-3.5" action="/checkout">
           <label htmlFor="hero-address" className="sr-only">
