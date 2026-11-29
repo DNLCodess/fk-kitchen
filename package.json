@@ -12,7 +12,8 @@
     "test:int": "vitest run -c vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "db:types": "dotenv -e .env.local -- sh -c \"supabase gen types typescript --db-url \\\"$SUPABASE_DB_URL\\\" --schema public > src/lib/supabase/database.types.ts\"",
-    "db:push": "dotenv -e .env.local -- sh -c \"supabase db push --db-url \\\"$SUPABASE_DB_URL\\\" --include-seed\""
+    "db:push": "dotenv -e .env.local -- sh -c \"supabase db push --db-url \\\"$SUPABASE_DB_URL\\\" --include-seed\"",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
