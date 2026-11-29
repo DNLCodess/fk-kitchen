@@ -55,3 +55,43 @@ describe('constraints', () => {
     expect(error).not.toBeNull();
   });
 });
+
+describe('refunds', () => {
+  test('total refunds can never exceed the payment', async () => {
+    const db = adminClient();
+    const orderId = await seedOrder();
+    try {
+      const { data: pay, error } = await db
+        .from('payments')
+        .insert({ order_id: orderId, reference: `ref-${orderId}`, amount_kobo: 91371, status: 'success' })
+        .select('id')
+        .single();
+      expect(error).toBeNull();
+      const refund = (amount_kobo: number) =>
+        db.from('refunds').insert({ payment_id: pay!.id, amount_kobo, fault: 'kitchen', reason: 'test' });
+      expect((await refund(50000)).error).toBeNull();
+      const over = await refund(41372);
+      expect(over.error?.message).toContain('REFUND_EXCEEDS_PAYMENT');
+      expect((await refund(41371)).error).toBeNull();
+    } finally {
+      await db.from('orders').delete().eq('id', orderId);
+    }
+  });
+
+  test('a failed refund does not count toward the cap', async () => {
+    const db = adminClient();
+    const orderId = await seedOrder();
+    try {
+      const { data: pay } = await db
+        .from('payments')
+        .insert({ order_id: orderId, reference: `ref-${orderId}`, amount_kobo: 91371, status: 'success' })
+        .select('id')
+        .single();
+      await db.from('refunds').insert({ payment_id: pay!.id, amount_kobo: 91371, fault: 'kitchen', reason: 'x', status: 'failed' });
+      const { error } = await db.from('refunds').insert({ payment_id: pay!.id, amount_kobo: 91371, fault: 'kitchen', reason: 'retry' });
+      expect(error).toBeNull();
+    } finally {
+      await db.from('orders').delete().eq('id', orderId);
+    }
+  });
+});
