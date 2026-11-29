@@ -5,6 +5,7 @@ import { Leaf } from '@/components/brand/leaf';
 import { ItemAddBar } from '@/components/menu/item-add-bar';
 import { MenuPhoto } from '@/components/menu/menu-photo';
 import { formatNaira } from '@/lib/money';
+import { withFullStop } from '@/lib/store-copy';
 import { getMenu, getMenuItem, getStoreSettings } from '@/server/catalog/menu';
 import type { MenuItem, StoreSettings } from '@/server/catalog/types';
 import { getStoreNow } from '@/server/store/now';
@@ -21,7 +22,7 @@ export async function generateMetadata(props: PageProps<'/menu/[slug]'>): Promis
   const title = `${item.name} moinmoin, ${formatNaira(item.priceKobo)}`;
   return {
     title,
-    description: `${item.name} moinmoin from FK Kitchen, Old Ife Road, Ibadan. ${item.description ?? ''} Order for delivery or pickup.`.trim(),
+    description: `${item.name} moinmoin from FK Kitchen, Old Ife Road, Ibadan. ${item.description ? withFullStop(item.description) + ' ' : ''}Order for delivery or pickup.`,
     alternates: { canonical: `/menu/${item.slug}` },
   };
 }
@@ -49,7 +50,7 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
         )}
         <h1 className="mt-2.5 mb-1 text-[30px] leading-tight">{item.name} moinmoin</h1>
         <p className="text-xl font-semibold">{formatNaira(item.priceKobo)}</p>
-        {item.description && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{item.description}. Steamed in leaves the Ibadan way.</p>}
+        {item.description && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{withFullStop(item.description)} Steamed in leaves the Ibadan way.</p>}
       </div>
       <Suspense fallback={null}>
         <ItemAddBarNow item={item} menu={menu} settings={settings} />

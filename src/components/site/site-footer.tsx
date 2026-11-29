@@ -1,10 +1,7 @@
 import { Logo } from '@/components/brand/logo';
 import { formatPhoneForDisplay, whatsappLink } from '@/lib/phone';
+import { formatHour } from '@/lib/store-copy';
 
-const hour = (hhmm: string) => {
-  const h = Number(hhmm.slice(0, 2));
-  return `${h % 12 === 0 ? 12 : h % 12}${h >= 12 ? 'pm' : 'am'}`;
-};
 
 /** Same name, address and phone on every page (local SEO). */
 export function SiteFooter({ address, phone, openTime, closeTime }: { address: string; phone: string; openTime: string; closeTime: string }) {
@@ -26,7 +23,7 @@ export function SiteFooter({ address, phone, openTime, closeTime }: { address: s
         </address>
         <div>
           <b className="block text-white">Hours</b>
-          Every day, {hour(openTime)} to {hour(closeTime)}
+          Every day, {formatHour(openTime)} to {formatHour(closeTime)}
         </div>
         <div>
           <b className="block text-white">Contact</b>

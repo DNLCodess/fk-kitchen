@@ -15,9 +15,9 @@ export function MenuRow({ item, canOrder }: { item: MenuItem; canOrder: boolean 
   const disabled = soldOut || !canOrder;
 
   return (
-    <li className={`grid grid-cols-[76px_1fr_auto] items-center gap-4 border-b border-line px-4 py-3.5 ${soldOut ? 'opacity-60' : ''}`}>
+    <li className={`grid grid-cols-[76px_1fr_auto] items-center gap-4 border-b border-line px-4 py-3.5`}>
       <Link href={`/menu/${item.slug}`} className="rounded-[14px] focus-visible:outline-2 focus-visible:outline-forest" tabIndex={-1} aria-hidden="true">
-        <MenuPhoto src={item.imagePath} alt={item.name} sizes="76px" className="h-[76px] w-[76px] rounded-[14px]" />
+        <MenuPhoto src={item.imagePath} alt={item.name} sizes="76px" className={`h-[76px] w-[76px] rounded-[14px] ${soldOut ? 'opacity-50' : ''}`} />
       </Link>
       <div className="min-w-0">
         {item.badge && (

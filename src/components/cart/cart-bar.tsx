@@ -22,7 +22,7 @@ export function CartBar({
 
   if (!isOpen) {
     return (
-      <div className="fixed inset-x-3.5 bottom-4 z-40 mx-auto max-w-xl rounded-2xl border border-line bg-soft px-[18px] py-3.5 text-[15px] font-semibold text-ink shadow-sm">
+      <div className="fixed inset-x-3.5 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-xl rounded-2xl border border-line bg-soft px-[18px] py-3.5 text-[15px] font-semibold text-ink shadow-sm">
         {closedMessage}
       </div>
     );
@@ -33,7 +33,7 @@ export function CartBar({
     <button
       type="button"
       onClick={onOpen}
-      className="fixed inset-x-3.5 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between rounded-2xl bg-forest-ink px-[18px] py-3.5 text-left text-white shadow-lg"
+      className="fixed inset-x-3.5 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center justify-between rounded-2xl bg-forest-ink px-[18px] py-3.5 text-left text-white shadow-lg"
     >
       <span className="min-w-0">
         <span className="block text-[15px] font-semibold">View cart</span>

@@ -64,7 +64,7 @@ export function DeliveryPickupSwitch({ kitchenAddress, prepMinutes }: { kitchenA
             href={directions}
             target="_blank"
             rel="noopener noreferrer"
-            className="row-span-2 flex h-10 items-center rounded-[10px] bg-gold px-3 text-[13px] font-semibold text-forest-ink"
+            className="row-span-2 flex h-10 items-center rounded-[10px] bg-gold px-3 whitespace-nowrap text-[13px] font-semibold text-forest-ink"
           >
             Directions
           </a>

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Logo } from '@/components/brand/logo';
 import { Roofs } from '@/components/brand/roofs';
 import { MenuPhoto } from '@/components/menu/menu-photo';
+import { heroLine } from '@/lib/store-copy';
 import { DeliveryPickupSwitch } from './delivery-pickup-switch';
 
 export function Hero({
@@ -37,9 +38,7 @@ export function Hero({
           <div className="pb-1 md:pb-8">
             <h1 className="mt-6 mb-3 text-[38px] leading-[0.98] text-white md:text-[64px]">Hot moinmoin from Old Ife Road</h1>
             <p className="mb-4 max-w-md text-[14.5px] leading-relaxed text-[var(--on-forest)] md:text-[17px]">
-              {closedLine
-                ? `We're closed right now. ${closedLine}.`
-                : 'Steamed in leaves the Ibadan way. Delivered across the city, or pick up from the kitchen.'}
+              {heroLine(closedLine)}
             </p>
             <DeliveryPickupSwitch kitchenAddress={kitchenAddress} prepMinutes={prepMinutes} />
           </div>
