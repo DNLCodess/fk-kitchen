@@ -11,6 +11,16 @@ export const anonClient = () =>
     opts,
   );
 
+/** Test orders are clearly marked so they can be found and removed from the live database. */
+export const TEST_REF_PREFIX = 'FK-TEST-';
+/** Deliberately fake Nigerian number so a test order can never message a real person. */
+export const TEST_PHONE = '+2348000000000';
+
+/** Remove every order created by these tests (cascades to items, events, payments, refunds). */
+export async function deleteTestOrders() {
+  await adminClient().from('orders').delete().like('public_ref', `${TEST_REF_PREFIX}%`);
+}
+
 let n = 0;
 /** Insert a minimal valid pending_payment order and return its id. */
 export async function seedOrder(overrides: Record<string, unknown> = {}) {
@@ -19,11 +29,11 @@ export async function seedOrder(overrides: Record<string, unknown> = {}) {
   const { data, error } = await adminClient()
     .from('orders')
     .insert({
-      public_ref: `FK-T${tag}`,
+      public_ref: `${TEST_REF_PREFIX}${tag}`,
       tracking_token_hash: `hash-${tag}`,
       idempotency_key: `idem-${tag}`,
-      customer_name: 'Test Customer',
-      customer_phone: '+2349059445993',
+      customer_name: 'Automated Test',
+      customer_phone: TEST_PHONE,
       fulfillment: 'pickup',
       subtotal_kobo: 90000,
       delivery_fee_kobo: 0,

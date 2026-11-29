@@ -657,7 +657,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      transition_order: {
+        Args: {
+          p_actor: string
+          p_data?: Json
+          p_expected_version: number
+          p_from: Database["public"]["Enums"]["order_status"]
+          p_order_id: string
+          p_reason?: string
+          p_to: Database["public"]["Enums"]["order_status"]
+        }
+        Returns: number
+      }
     }
     Enums: {
       admin_role: "owner"
