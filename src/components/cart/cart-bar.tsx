@@ -18,7 +18,7 @@ export function CartBar({
   onOpen?: () => void;
 }) {
   const { cart } = useCart();
-  const count = cartCount(cart);
+  const count = cartCount(cart, menu);
 
   if (!isOpen) {
     return (

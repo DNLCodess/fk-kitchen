@@ -21,14 +21,32 @@ export function setFulfillment(cart: Cart, fulfillment: Fulfillment): Cart {
   return { ...cart, fulfillment };
 }
 
-export function cartCount(cart: Cart): number {
-  return Object.values(cart.lines).reduce((s, q) => s + q, 0);
+type MenuRef = { id: string; priceKobo: Kobo; isAvailable?: boolean };
+type Line = { id: string; quantity: number };
+
+/** Split the cart against the live menu: orderable lines, sold-out lines; removed items are dropped. */
+export function cartLines(cart: Cart, menu: ReadonlyArray<MenuRef>): { orderable: Line[]; unavailable: Line[] } {
+  const byId = new Map(menu.map((m) => [m.id, m]));
+  const orderable: Line[] = [];
+  const unavailable: Line[] = [];
+  for (const [id, quantity] of Object.entries(cart.lines)) {
+    const m = byId.get(id);
+    if (!m) continue;
+    (m.isAvailable === false ? unavailable : orderable).push({ id, quantity });
+  }
+  return { orderable, unavailable };
 }
 
-/** Display-only subtotal. The server re-prices everything at checkout. */
-export function cartSubtotal(cart: Cart, menu: ReadonlyArray<{ id: string; priceKobo: Kobo }>): Kobo {
+/** Number of items that can actually be ordered (all lines when no menu is given). */
+export function cartCount(cart: Cart, menu?: ReadonlyArray<MenuRef>): number {
+  const lines = menu ? cartLines(cart, menu).orderable.map((l) => l.quantity) : Object.values(cart.lines);
+  return lines.reduce((s, q) => s + q, 0);
+}
+
+/** Display-only subtotal of orderable items. The server re-prices everything at checkout. */
+export function cartSubtotal(cart: Cart, menu: ReadonlyArray<MenuRef>): Kobo {
   const price = new Map(menu.map((m) => [m.id, m.priceKobo]));
-  return Object.entries(cart.lines).reduce((s, [id, q]) => s + (price.get(id) ?? 0) * q, 0);
+  return cartLines(cart, menu).orderable.reduce((s, l) => s + (price.get(l.id) ?? 0) * l.quantity, 0);
 }
 
 /** Parse a stored cart, dropping anything malformed. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { EMPTY_CART, addItem, cartCount, cartSubtotal, parseCart, setFulfillment, setQty } from '@/lib/cart';
+import { EMPTY_CART, addItem, cartCount, cartLines, cartSubtotal, parseCart, setFulfillment, setQty } from '@/lib/cart';
 
 const menu = [
   { id: 'egg-and-fish', priceKobo: 90000 },
@@ -35,5 +35,25 @@ describe('cart', () => {
     expect(parseCart('not json')).toEqual(EMPTY_CART);
     expect(parseCart('{"lines":{"chicken":-4,"x":2.5,"y":"3"},"fulfillment":"teleport"}')).toEqual(EMPTY_CART);
     expect(parseCart(null)).toEqual(EMPTY_CART);
+  });
+});
+
+describe('cart against the live menu (sold-out or removed items)', () => {
+  const live = [
+    { id: 'egg-and-fish', priceKobo: 90000, isAvailable: true },
+    { id: 'chicken', priceKobo: 100000, isAvailable: false },
+  ];
+  const c = setQty(setQty(setQty(EMPTY_CART, 'egg-and-fish', 2), 'chicken', 1), 'removed-item', 3);
+
+  test('only orderable items are counted and priced', () => {
+    expect(cartCount(c, live)).toBe(2);
+    expect(cartSubtotal(c, live)).toBe(180000);
+  });
+
+  test('cartLines splits orderable and unavailable lines and drops removed items', () => {
+    expect(cartLines(c, live)).toEqual({
+      orderable: [{ id: 'egg-and-fish', quantity: 2 }],
+      unavailable: [{ id: 'chicken', quantity: 1 }],
+    });
   });
 });

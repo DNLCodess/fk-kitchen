@@ -41,3 +41,28 @@ describe('CartPanel', () => {
     expect(within(document.body).getByText('₦1,800')).toBeTruthy();
   });
 });
+
+describe('sold-out and removed items', () => {
+  const soldOutMenu = [mk('ef', 'Egg & Fish', 90000), { ...mk('ch', 'Chicken', 100000), isAvailable: false }];
+
+  test('a sold-out line is marked, has no stepper and is left out of the subtotal', async () => {
+    render(<CartProvider maxQtyPerItem={20}><CartPanel menu={soldOutMenu} onBrowse={() => {}} /></CartProvider>);
+    expect(await screen.findByText('Chicken')).toBeTruthy();
+    expect(screen.getByText('Sold out today')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Increase Chicken' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove Chicken' })).toBeTruthy();
+    expect(screen.getByText('₦1,800')).toBeTruthy();
+  });
+
+  test('the cart bar counts only orderable items', async () => {
+    const { CartBar } = await import('@/components/cart/cart-bar');
+    render(<CartProvider maxQtyPerItem={20}><CartBar menu={soldOutMenu} isOpen closedMessage="" /></CartProvider>);
+    expect(await screen.findByText(/^2 items/)).toBeTruthy();
+  });
+
+  test('a cart holding only removed items shows the empty state', async () => {
+    localStorage.setItem('fk-cart', JSON.stringify({ lines: { gone: 2 }, fulfillment: 'delivery' }));
+    render(<CartProvider maxQtyPerItem={20}><CartPanel menu={menu} onBrowse={() => {}} /></CartProvider>);
+    expect(await screen.findByText('Your cart is empty')).toBeTruthy();
+  });
+});

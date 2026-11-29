@@ -28,7 +28,7 @@ export async function generateMetadata(props: PageProps<'/menu/[slug]'>): Promis
 
 export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
   const { slug } = await props.params;
-  const [item, settings] = await Promise.all([getMenuItem(slug), getStoreSettings()]);
+  const [item, menu, settings] = await Promise.all([getMenuItem(slug), getMenu(), getStoreSettings()]);
   if (!item) notFound();
 
   return (
@@ -52,13 +52,13 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
         {item.description && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{item.description}. Steamed in leaves the Ibadan way.</p>}
       </div>
       <Suspense fallback={null}>
-        <ItemAddBarNow item={item} settings={settings} />
+        <ItemAddBarNow item={item} menu={menu} settings={settings} />
       </Suspense>
     </main>
   );
 }
 
-async function ItemAddBarNow({ item, settings }: { item: MenuItem; settings: StoreSettings }) {
+async function ItemAddBarNow({ item, menu, settings }: { item: MenuItem; menu: MenuItem[]; settings: StoreSettings }) {
   const { state, copy } = await getStoreNow(settings);
-  return <ItemAddBar item={item} canOrder={state.isOpen} closedMessage={copy.closed ?? 'Not taking orders'} />;
+  return <ItemAddBar item={item} menu={menu} canOrder={state.isOpen} closedMessage={copy.closed ?? 'Not taking orders'} />;
 }
