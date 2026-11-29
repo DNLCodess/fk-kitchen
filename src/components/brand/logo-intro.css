@@ -1,0 +1,52 @@
+/* Opening animation (spec §2a). Overlay only exists while html[data-intro] is set. */
+.logo-intro { display: none; }
+html[data-intro] .logo-intro {
+  position: fixed; inset: 0; z-index: 100; background: var(--forest-ink);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+html[data-intro] body { overflow: hidden; }
+.logo-intro .logo { width: min(58vw, 240px); height: auto; overflow: visible; }
+
+html[data-intro='full'] .logo-intro [data-part='disk'] { transform-box: fill-box; transform-origin: center; animation: fki-disk .55s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes fki-disk { from { transform: scale(.55); opacity: 0; } }
+html[data-intro='full'] .logo-intro .logo__ring { stroke-dasharray: 1; stroke-dashoffset: 1; animation: fki-draw .75s cubic-bezier(.65,0,.35,1) forwards; }
+html[data-intro='full'] .logo-intro [data-part='ring-outer-top'] { animation-delay: .05s; }
+html[data-intro='full'] .logo-intro [data-part='ring-mid-top'] { animation-delay: .14s; }
+html[data-intro='full'] .logo-intro [data-part='ring-inner-tl'],
+html[data-intro='full'] .logo-intro [data-part='ring-inner-tr'] { animation-delay: .24s; }
+html[data-intro='full'] .logo-intro [data-part='ring-inner-bottom'] { animation-delay: .3s; }
+html[data-intro='full'] .logo-intro [data-part='ring-outer-bottom'] { animation-delay: .4s; }
+@keyframes fki-draw { to { stroke-dashoffset: 0; } }
+
+html[data-intro='full'] .logo-intro .logo__part { transform-box: fill-box; }
+html[data-intro='full'] .logo-intro [data-part='laurel-left-g'],
+html[data-intro='full'] .logo-intro [data-part='laurel-right-g'] { clip-path: inset(100% 0 0 0); animation: fki-grow .75s .35s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes fki-grow { to { clip-path: inset(0 0 0 0); } }
+
+html[data-intro='full'] .logo-intro [data-part='whisk-g'],
+html[data-intro='full'] .logo-intro [data-part='spoon-g'] { transform-origin: 50% 100%; opacity: 0; }
+html[data-intro='full'] .logo-intro [data-part='whisk-g'] { animation: fki-swing-l .6s .62s cubic-bezier(.34,1.56,.64,1) forwards; }
+html[data-intro='full'] .logo-intro [data-part='spoon-g'] { animation: fki-swing-r .6s .68s cubic-bezier(.34,1.56,.64,1) forwards; }
+@keyframes fki-swing-l { from { transform: rotate(-40deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fki-swing-r { from { transform: rotate(40deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+html[data-intro='full'] .logo-intro [data-shape='letter-f'],
+html[data-intro='full'] .logo-intro [data-shape='letter-k'] {
+  stroke: #FFCD7A; stroke-width: 70; stroke-dasharray: 1; stroke-dashoffset: 1; fill-opacity: 0;
+  animation: fki-trace .55s .72s cubic-bezier(.65,0,.35,1) forwards, fki-fill .3s 1.12s ease-out forwards;
+}
+html[data-intro='full'] .logo-intro [data-shape='letter-k'] { animation-delay: .8s, 1.18s; }
+@keyframes fki-trace { to { stroke-dashoffset: 0; } }
+@keyframes fki-fill { to { fill-opacity: 1; stroke-opacity: 0; } }
+
+html[data-intro='full'] .logo-intro [data-part='wordmark'] .logo__part { opacity: 0; animation: fki-gather .5s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes fki-gather { from { transform: translateX(var(--dx)); opacity: 0; } to { transform: none; opacity: 1; } }
+
+html[data-intro='full'] .logo-intro [data-part='hat-g'] { transform-origin: 50% 100%; opacity: 0; animation: fki-hat .55s 1.12s cubic-bezier(.3,1.6,.55,1) forwards; }
+@keyframes fki-hat { from { transform: translateY(-170px) rotate(-10deg); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+
+html[data-intro='fade'] .logo-intro .logo { animation: fki-fadein .3s ease-out both; }
+@keyframes fki-fadein { from { opacity: 0; } }
+
+/* The header logo stays hidden until the flying logo lands on it. */
+html[data-intro] [data-logo-target] { opacity: 0; }
