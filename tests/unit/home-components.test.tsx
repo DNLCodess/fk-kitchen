@@ -73,3 +73,19 @@ describe('DeliveryPickupSwitch', () => {
     expect(screen.getByText('Ready about 15 min after you pay')).toBeTruthy();
   });
 });
+
+describe('FulfillmentToggle keyboard', () => {
+  test('behaves like a radio group: one tab stop, arrow keys switch', async () => {
+    const { FulfillmentToggle } = await import('@/components/home/delivery-pickup-switch');
+    render(<CartProvider maxQtyPerItem={20}><FulfillmentToggle /></CartProvider>);
+    const delivery = screen.getByRole('radio', { name: 'Delivery' });
+    const pickup = screen.getByRole('radio', { name: 'Pickup' });
+    expect(delivery.getAttribute('tabindex')).toBe('0');
+    expect(pickup.getAttribute('tabindex')).toBe('-1');
+    fireEvent.keyDown(delivery, { key: 'ArrowRight' });
+    expect(pickup.getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(pickup);
+    fireEvent.keyDown(pickup, { key: 'ArrowLeft' });
+    expect(delivery.getAttribute('aria-checked')).toBe('true');
+  });
+});

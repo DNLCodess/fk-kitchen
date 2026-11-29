@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, type KeyboardEvent } from 'react';
 import { useCart } from '@/components/cart/cart-provider';
 import type { Fulfillment } from '@/lib/cart';
 
@@ -13,14 +14,31 @@ export function FulfillmentToggle({ tone = 'dark', className = '' }: { tone?: 'd
   const { cart, setMode } = useCart();
   const track = tone === 'dark' ? 'bg-white/10' : 'bg-soft';
   const idle = tone === 'dark' ? 'text-[var(--on-forest)]' : 'text-ink-2';
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Radio-group keyboard pattern: arrows move and select, only the checked option is a tab stop.
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (index + step + OPTIONS.length) % OPTIONS.length;
+    setMode(OPTIONS[next].value);
+    refs.current[next]?.focus();
+  };
+
   return (
     <div role="radiogroup" aria-label="Delivery or pickup" className={`grid grid-cols-2 rounded-xl p-1 ${track} ${className}`}>
-      {OPTIONS.map((o) => (
+      {OPTIONS.map((o, i) => (
         <button
           key={o.value}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
           type="button"
           role="radio"
           aria-checked={cart.fulfillment === o.value}
+          tabIndex={cart.fulfillment === o.value ? 0 : -1}
+          onKeyDown={(e) => onKeyDown(e, i)}
           onClick={() => setMode(o.value)}
           className={`h-10 rounded-[9px] text-sm font-semibold transition-colors ${
             cart.fulfillment === o.value ? 'bg-white text-forest-ink shadow-sm' : idle
