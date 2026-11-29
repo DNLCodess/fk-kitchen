@@ -37,7 +37,6 @@
     "**/*.mts"
   ],
   "exclude": [
-    "node_modules",
-    "tests/integration"
+    "node_modules"
   ]
 }
