@@ -28,7 +28,14 @@ export async function receivePaystackWebhook(rawBody: string, signature: string 
     .select('id')
     .maybeSingle();
   if (error && error.code !== '23505') throw new Error(`Could not store webhook: ${error.message}`);
-  if (inserted) await enqueueJob('process_paystack_event', { webhookEventId: inserted.id }, { dedupeKey: `pse:${inserted.id}` });
+  // On a repeat (23505) look the event up and enqueue anyway: if the first attempt stored it but
+  // failed to queue it, Paystack's retry must not be dropped (review I4). The dedupe key keeps
+  // this idempotent when the job already exists.
+  const id =
+    inserted?.id ??
+    (await db.from('webhook_events').select('id, processed_at').eq('source', 'paystack').eq('event_key', key).maybeSingle()).data
+      ?.id;
+  if (id !== undefined) await enqueueJob('process_paystack_event', { webhookEventId: id }, { dedupeKey: `pse:${id}` });
   return { status: 200 };
 }
 

@@ -4,6 +4,7 @@ import { computeTotals } from '@/lib/paystack-fee';
 import { checkout } from '@/server/checkout/checkout';
 import { runDueJobs } from '@/server/jobs/runner';
 import { paystackWebhookSecret } from '@/server/payments/paystack';
+import { setFakeFields } from '@/server/payments/paystack/fake';
 import { processPaystackEvent, receivePaystackWebhook } from '@/server/payments/webhook';
 import { adminClient, deleteTestOrders, testPhone } from './clients';
 
@@ -63,9 +64,22 @@ describe('Paystack webhook', () => {
     expect(count).toBe(1);
   });
 
+  test('an event stored earlier without a job (enqueue failed) is queued when Paystack retries', async () => {
+    const { body, signature } = signed('charge.dispute.create', { transaction: { reference: `nope-${randomUUID()}` } });
+    const event = JSON.parse(body);
+    const { data: row } = await db
+      .from('webhook_events')
+      .insert({ source: 'paystack', event_key: eventKeys.at(-1)!, signature_ok: true, payload: event })
+      .select('id')
+      .single();
+    expect(await receivePaystackWebhook(body, signature)).toEqual({ status: 200 });
+    const { count } = await db.from('jobs').select('*', { count: 'exact', head: true }).eq('dedupe_key', `pse:${row!.id}`);
+    expect(count).toBe(1);
+  });
+
   test('processing charge.success re-verifies and marks the order paid', async () => {
     const o = await pendingOrder();
-    await db.from('payments').update({ raw: { fake_outcome: 'success' } }).eq('id', o.paymentId);
+    await setFakeFields(o.reference, { fake_outcome: 'success' });
     const { body, signature } = signed('charge.success', { reference: o.reference, status: 'success' });
     await receivePaystackWebhook(body, signature);
     await runDueJobs({ handlers });
