@@ -1,0 +1,284 @@
+'use client';
+
+import Link from 'next/link';
+import { useRef, useState } from 'react';
+import { useCart } from '@/components/cart/cart-provider';
+import { cartLines } from '@/lib/cart';
+import { formatNaira } from '@/lib/money';
+import { normalizeNigerianPhone, whatsappLink } from '@/lib/phone';
+import type { MenuItem } from '@/server/catalog/types';
+import type { Breakdown, CheckoutError, CheckoutResult } from '@/server/checkout/checkout';
+import { BreakdownTable } from './breakdown';
+
+export type PreviewFn = (input: { items: { id: string; qty: number }[]; fulfillment: 'pickup' | 'delivery' }) => Promise<{ ok: true; breakdown: Breakdown } | CheckoutError>;
+
+type Details = { name: string; phone: string; email: string };
+type Step =
+  | { kind: 'details' }
+  | { kind: 'review'; breakdown: Breakdown }
+  | { kind: 'price_changed'; from: Breakdown; to: Breakdown }
+  | { kind: 'error'; error: CheckoutError };
+
+const ATTEMPT_KEY = 'fk-checkout-attempt';
+
+/** One idempotency key per checkout attempt, reused for retries and double taps (spec E4). */
+function attemptKey(signature: string): string {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ATTEMPT_KEY) ?? 'null') as { key: string; sig: string } | null;
+    if (saved?.sig === signature) return saved.key;
+    const key = crypto.randomUUID();
+    sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify({ key, sig: signature }));
+    return key;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+export function CheckoutFlow({
+  menu,
+  isOpen,
+  closedMessage,
+  kitchenAddress,
+  kitchenPhone,
+  prepMinutes,
+  preview,
+  onRedirect = (url) => window.location.assign(url),
+}: {
+  menu: MenuItem[];
+  isOpen: boolean;
+  closedMessage: string | null;
+  kitchenAddress: string;
+  kitchenPhone: string;
+  prepMinutes: number;
+  preview: PreviewFn;
+  onRedirect?: (url: string, result: Extract<CheckoutResult, { ok: true }>) => void;
+}) {
+  const { cart, ready, fulfillmentOptions } = useCart();
+  const [details, setDetails] = useState<Details>({ name: '', phone: '', email: '' });
+  const [errors, setErrors] = useState<Partial<Record<keyof Details, string>>>({});
+  const [step, setStep] = useState<Step>({ kind: 'details' });
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+
+  const { orderable, unavailable } = cartLines(cart, menu);
+  const items = orderable.map((l) => ({ id: l.id, qty: l.quantity }));
+  const fulfillment = cart.fulfillment;
+  const wa = whatsappLink(kitchenPhone, 'Hello FK Kitchen, I need help with my order.');
+
+  if (!ready) return <p className="text-ink-2">Loading your cart…</p>;
+  if (!isOpen) return <Notice title="We're closed right now" body={closedMessage ?? 'Ordering is paused.'} wa={wa} />;
+  if (items.length === 0 || unavailable.length > 0) {
+    return (
+      <Notice
+        title={items.length === 0 ? 'Your cart is empty' : 'Some items just sold out'}
+        body={items.length === 0 ? 'Add something from the menu first.' : 'Remove them from your cart, then come back to pay.'}
+        wa={wa}
+      />
+    );
+  }
+
+  const review = async () => {
+    const e: typeof errors = {};
+    if (details.name.trim().length < 2) e.name = 'Enter your name so we know whose order it is.';
+    if (!normalizeNigerianPhone(details.phone)) e.phone = 'Enter a Nigerian phone number, e.g. 0905 944 5993.';
+    if (details.email.trim() && !/^\S+@\S+\.\S+$/.test(details.email.trim())) e.email = 'Check the email address, or leave it empty.';
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    setBusy(true);
+    const r = await preview({ items, fulfillment });
+    setBusy(false);
+    setStep(r.ok ? { kind: 'review', breakdown: r.breakdown } : { kind: 'error', error: r });
+  };
+
+  const pay = async (expected: Breakdown) => {
+    if (inFlight.current) return; // double tap
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      const signature = JSON.stringify({ items, fulfillment, d: details.phone });
+      const res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idempotencyKey: attemptKey(signature),
+          items,
+          customer: { name: details.name, phone: details.phone, email: details.email || undefined },
+          fulfillment,
+          expectedTotalKobo: expected.totalKobo,
+        }),
+      });
+      const r = (await res.json()) as CheckoutResult;
+      if (r.ok) return onRedirect(r.authorizationUrl, r);
+      if (r.error === 'PRICE_CHANGED') setStep({ kind: 'price_changed', from: expected, to: r.breakdown });
+      else setStep({ kind: 'error', error: r });
+    } catch {
+      setStep({ kind: 'error', error: { ok: false, error: 'PAYMENT_PROVIDER_DOWN' } });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
+  if (step.kind === 'review') {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-[28px] leading-tight">Check and pay</h1>
+        <p className="text-[15px] text-ink-2">
+          {fulfillment === 'pickup' ? `Pickup at ${kitchenAddress}. Ready about ${prepMinutes} min after you pay.` : 'Delivery'}
+        </p>
+        <BreakdownTable breakdown={step.breakdown} />
+        <PayButton total={step.breakdown.totalKobo} busy={busy} onPay={() => pay(step.breakdown)} />
+        <button type="button" onClick={() => setStep({ kind: 'details' })} className="h-11 w-full text-[15px] font-semibold text-forest">
+          Change details
+        </button>
+        <p className="text-center text-[12.5px] text-ink-2">Payments are processed securely by Paystack.</p>
+      </div>
+    );
+  }
+
+  if (step.kind === 'price_changed') {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-[28px] leading-tight">The price changed</h1>
+        <p className="text-[15px] text-ink-2">Nothing has been charged. A price was updated while you were checking out, so here&apos;s the new total.</p>
+        <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-line p-4 text-[15px]">
+          <dt className="text-ink-2">Before</dt>
+          <dd className="text-right line-through">{formatNaira(step.from.totalKobo)}</dd>
+          <dt className="font-semibold">Now</dt>
+          <dd className="text-right font-semibold">{formatNaira(step.to.totalKobo)}</dd>
+        </dl>
+        <BreakdownTable breakdown={step.to} />
+        <PayButton total={step.to.totalKobo} busy={busy} onPay={() => pay(step.to)} />
+        <Link href="/" className="flex h-11 items-center justify-center text-[15px] font-semibold text-forest">
+          Back to the menu
+        </Link>
+      </div>
+    );
+  }
+
+  if (step.kind === 'error') return <ErrorView error={step.error} wa={wa} onBack={() => setStep({ kind: 'details' })} />;
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void review();
+      }}
+      noValidate
+    >
+      <h1 className="text-[28px] leading-tight">Your details</h1>
+      <p className="text-[15px] text-ink-2">No account needed.</p>
+      <Field id="name" label="Full name" value={details.name} error={errors.name} autoComplete="name" onChange={(v) => setDetails({ ...details, name: v })} />
+      <Field id="phone" label="Phone number" type="tel" inputMode="tel" autoComplete="tel" value={details.phone} error={errors.phone} hint="The kitchen uses this to reach you." onChange={(v) => setDetails({ ...details, phone: v })} />
+      <Field id="email" label="Email (optional)" type="email" autoComplete="email" value={details.email} error={errors.email} hint="For your Paystack receipt." onChange={(v) => setDetails({ ...details, email: v })} />
+      {fulfillmentOptions.includes('pickup') && fulfillment === 'pickup' && (
+        <div className="rounded-2xl bg-soft p-4">
+          <p className="text-sm font-semibold">Pickup</p>
+          <p className="mt-1 text-[15px]">{kitchenAddress}</p>
+          <p className="mt-1 text-[13.5px] text-ink-2">Ready about {prepMinutes} min after you pay.</p>
+        </div>
+      )}
+      <p className="text-[12.5px] text-ink-2">We use your details only to prepare and hand over your order.</p>
+      <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-forest text-[15px] font-semibold whitespace-nowrap text-white disabled:opacity-70">
+        Review order
+      </button>
+    </form>
+  );
+}
+
+function Field(props: {
+  id: string;
+  label: string;
+  value: string;
+  error?: string;
+  hint?: string;
+  type?: string;
+  inputMode?: 'tel' | 'email' | 'text';
+  autoComplete?: string;
+  onChange: (v: string) => void;
+}) {
+  const describedBy = props.error ? `${props.id}-error` : props.hint ? `${props.id}-hint` : undefined;
+  return (
+    <div>
+      <label htmlFor={props.id} className="mb-1.5 block text-sm font-semibold">
+        {props.label}
+      </label>
+      <input
+        id={props.id}
+        type={props.type ?? 'text'}
+        inputMode={props.inputMode}
+        autoComplete={props.autoComplete}
+        value={props.value}
+        aria-invalid={props.error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => props.onChange(e.target.value)}
+        className={`h-12 w-full rounded-xl border-[1.5px] px-3.5 text-[16px] ${props.error ? 'border-[var(--danger)]' : 'border-line'}`}
+      />
+      {props.error ? (
+        <p id={`${props.id}-error`} className="mt-1 text-[13px] text-[var(--danger)]">{props.error}</p>
+      ) : props.hint ? (
+        <p id={`${props.id}-hint`} className="mt-1 text-[13px] text-ink-2">{props.hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function PayButton({ total, busy, onPay }: { total: number; busy: boolean; onPay: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPay}
+      aria-busy={busy}
+      className="h-12 w-full rounded-xl bg-forest text-[15px] font-semibold whitespace-nowrap text-white aria-busy:opacity-70"
+    >
+      {`Pay ${formatNaira(total)}`}
+    </button>
+  );
+}
+
+function Notice({ title, body, wa }: { title: string; body: string; wa: string }) {
+  return (
+    <div className="space-y-4">
+      <h1 className="text-[28px] leading-tight">{title}</h1>
+      <p className="text-[15px] text-ink-2">{body}</p>
+      <div className="flex flex-wrap gap-2">
+        <Link href="/" className="flex h-12 flex-[1_1_150px] items-center justify-center rounded-xl bg-forest px-4 text-[15px] font-semibold whitespace-nowrap text-white">
+          Back to the menu
+        </Link>
+        <a href={wa} className="flex h-12 flex-[1_1_150px] items-center justify-center rounded-xl border-[1.5px] border-forest px-4 text-[15px] font-semibold whitespace-nowrap text-forest">
+          WhatsApp us
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function ErrorView({ error, wa, onBack }: { error: CheckoutError; wa: string; onBack: () => void }) {
+  const copy: Record<CheckoutError['error'], { title: string; body: string }> = {
+    STORE_CLOSED: { title: "We've just closed", body: 'Ordering has stopped for today. Nothing was charged.' },
+    ITEM_UNAVAILABLE: { title: 'Something just sold out', body: 'Go back to your cart to remove it, then pay. Nothing was charged.' },
+    PRICE_CHANGED: { title: 'The price changed', body: 'Please review the new total.' },
+    QUOTE_EXPIRED: { title: 'The delivery price expired', body: 'Get a fresh delivery price and try again.' },
+    DELIVERY_UNAVAILABLE: { title: "Delivery isn't available right now", body: 'You can still order for pickup.' },
+    LIMIT_EXCEEDED: { title: "That's a big order", body: "That's more than we can take online. Message us and we'll sort it out." },
+    INVALID_INPUT: { title: 'Something needs fixing', body: 'Check your details and try again.' },
+    RATE_LIMITED: { title: 'Too many tries', body: 'Please wait a minute and try again. Nothing was charged.' },
+    PAYMENT_PROVIDER_DOWN: { title: "We couldn't reach Paystack", body: "Nothing was charged. Try again in a moment, or message us to order on WhatsApp." },
+  };
+  const c = copy[error.error];
+  return (
+    <div className="space-y-4">
+      <h1 className="text-[28px] leading-tight">{c.title}</h1>
+      <p className="text-[15px] text-ink-2">{c.body}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={onBack} className="h-12 flex-[1_1_150px] rounded-xl bg-forest px-4 text-[15px] font-semibold whitespace-nowrap text-white">
+          Try again
+        </button>
+        <a href={wa} className="flex h-12 flex-[1_1_150px] items-center justify-center rounded-xl border-[1.5px] border-forest px-4 text-[15px] font-semibold whitespace-nowrap text-forest">
+          WhatsApp us
+        </a>
+      </div>
+    </div>
+  );
+}
