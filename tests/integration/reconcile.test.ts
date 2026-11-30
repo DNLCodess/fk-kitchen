@@ -75,4 +75,18 @@ describe('reconciliation and expiry', () => {
     const { data } = await db.from('orders').select('status, attention').eq('id', id).single();
     expect(data).toEqual({ status: 'paid', attention: 'late_payment' });
   }, SLOW);
+
+  test('paging: every due order is processed even when the batch is smaller than the backlog', async () => {
+    const a = await order(3, { outcome: 'success' });
+    const b = await order(3, { outcome: 'success' });
+    await reconcilePayments(new Date(), { batch: 1 });
+    expect([await statusOf(a), await statusOf(b)]).toEqual(['paid', 'paid']);
+  }, 30_000);
+
+  test('paging: in-grace pending orders do not block others from expiring', async () => {
+    const held = await order(40, { paymentStatus: 'pending', outcome: 'pending' });
+    const unpaid = await order(31);
+    await expireOrders(new Date(), { batch: 1 });
+    expect([await statusOf(held), await statusOf(unpaid)]).toEqual(['pending_payment', 'expired']);
+  }, 30_000);
 });
