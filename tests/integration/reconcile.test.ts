@@ -27,9 +27,11 @@ async function order(ageMin: number, opts: { outcome?: 'success' | 'pending'; pa
   const created = new Date(Date.now() - ageMin * 60_000);
   const expires = new Date(created.getTime() + (opts.expiresInMin ?? 30) * 60_000);
   await db.from('orders').update({ created_at: created.toISOString(), expires_at: expires.toISOString() }).eq('id', o!.id);
+  const { data: pay } = await db.from('payments').select('raw').eq('id', o!.payments[0].id).single();
+  const raw = { ...((pay!.raw as object | null) ?? {}), ...(opts.outcome ? { fake_outcome: opts.outcome } : {}) };
   await db
     .from('payments')
-    .update({ raw: opts.outcome ? { fake_outcome: opts.outcome } : null, ...(opts.paymentStatus ? { status: opts.paymentStatus, last_verified_at: new Date(Date.now() - 120_000).toISOString() } : {}) })
+    .update({ raw, ...(opts.paymentStatus ? { status: opts.paymentStatus, last_verified_at: new Date(Date.now() - 120_000).toISOString() } : {}) })
     .eq('id', o!.payments[0].id);
   return o!.id;
 }
@@ -89,4 +91,18 @@ describe('reconciliation and expiry', () => {
     await expireOrders(new Date(), { batch: 1 });
     expect([await statusOf(held), await statusOf(unpaid)]).toEqual(['pending_payment', 'expired']);
   }, 30_000);
+
+  test('a local run never verifies or expires production orders', async () => {
+    const id = await order(31, { outcome: 'success' });
+    await db.from('orders').update({ env: 'production' }).eq('id', id);
+    await reconcilePayments();
+    await expireOrders();
+    expect(await statusOf(id)).toBe('pending_payment');
+  }, SLOW);
+
+  test('checkout tags orders with this environment', async () => {
+    const id = await order(0);
+    const { data } = await db.from('orders').select('env').eq('id', id).single();
+    expect(data!.env).toBe('local');
+  }, SLOW);
 });

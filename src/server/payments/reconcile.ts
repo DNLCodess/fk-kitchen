@@ -1,6 +1,7 @@
 import 'server-only';
 import { PENDING_GRACE_MIN } from '@/config/payments';
 import { ConflictError } from '@/lib/errors';
+import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { transitionOrder } from '@/server/orders/transition';
 import { PaystackUnavailableError } from './paystack/types';
@@ -33,6 +34,7 @@ export async function reconcilePayments(now = new Date(), opts: { batch?: number
       .from('orders')
       .select('id, created_at, expires_at, payments(kind, status, verify_count, last_verified_at)')
       .in('status', ['pending_payment', 'expired'])
+      .eq('env', serverEnv().appEnv) // never another environment's orders (shared database)
       .gte('created_at', since);
     const filter = after(cursor);
     if (filter) q = q.or(filter);
@@ -80,6 +82,7 @@ export async function expireOrders(now = new Date(), opts: { batch?: number } = 
       .from('orders')
       .select('id, version, fulfillment, created_at, payments(kind, status)')
       .eq('status', 'pending_payment')
+      .eq('env', serverEnv().appEnv)
       .lte('expires_at', now.toISOString());
     const filter = after(cursor);
     if (filter) q = q.or(filter);

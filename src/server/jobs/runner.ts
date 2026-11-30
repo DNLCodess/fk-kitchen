@@ -1,4 +1,5 @@
 import 'server-only';
+import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { jobHandlers } from './handlers';
 import { nextRunDelaySec, type JobHandlers } from './queue';
@@ -18,8 +19,13 @@ export async function runDueJobs(opts: { budgetMs?: number; limit?: number; hand
   const db = createAdminClient();
   const deadline = Date.now() + (opts.budgetMs ?? 8000);
   while (Date.now() < deadline) {
-    const { data: jobs, error } = await db.rpc('claim_jobs', { p_limit: opts.limit ?? 20, p_lock_sec: LOCK_SEC, p_types: types });
-    if (error) throw new Error(`claim_jobs failed: ${error.message}`);
+    const { data: jobs, error } = await db.rpc('claim_jobs_env', {
+      p_limit: opts.limit ?? 20,
+      p_lock_sec: LOCK_SEC,
+      p_types: types,
+      p_env: serverEnv().appEnv,
+    });
+    if (error) throw new Error(`claim_jobs_env failed: ${error.message}`);
     if (!jobs?.length) break;
     for (const job of jobs) {
       try {

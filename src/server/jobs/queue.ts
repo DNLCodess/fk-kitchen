@@ -1,4 +1,5 @@
 import 'server-only';
+import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export type JobType = 'process_paystack_event' | 'reconcile_payments' | 'expire_orders';
@@ -34,8 +35,11 @@ export async function enqueueJob(
       type,
       payload: payload as never,
       dedupe_key: opts.dedupeKey ?? null,
-      run_at: (opts.runAt ?? new Date()).toISOString(),
+      // Without an explicit time, the database's now() decides: app and DB clocks can drift.
+      ...(opts.runAt ? { run_at: opts.runAt.toISOString() } : {}),
       max_attempts: opts.maxAttempts ?? maxAttemptsFor(type),
+      // Each environment runs only its own jobs (local/preview share this database with production).
+      env: serverEnv().appEnv,
     });
   if (error && error.code !== '23505') throw new Error(`Could not enqueue ${type}: ${error.message}`);
 }

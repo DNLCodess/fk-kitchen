@@ -1,13 +1,16 @@
 import { afterAll, describe, expect, test } from 'vitest';
 import { FakePaystackClient } from '@/server/payments/paystack/fake';
+import { PaystackRejectedError } from '@/server/payments/paystack/types';
 import { adminClient, deleteTestOrders, seedOrder } from './clients';
 
 afterAll(deleteTestOrders);
 
-async function paymentFor(amount: number, raw?: { fake_outcome: string }) {
+/** A payment the fake created (it remembers the callback, as at initialize). */
+async function paymentFor(amount: number, raw?: { fake_outcome: string }, opts: { fake?: boolean } = { fake: true }) {
   const orderId = await seedOrder();
   const reference = `FKTEST-${orderId.slice(0, 8)}`;
-  await adminClient().from('payments').insert({ order_id: orderId, reference, amount_kobo: amount, raw: raw ?? null });
+  const rawValue = opts.fake ? { fake_callback: 'http://localhost:3000/track/x', ...(raw ?? {}) } : (raw ?? null);
+  await adminClient().from('payments').insert({ order_id: orderId, reference, amount_kobo: amount, raw: rawValue });
   return reference;
 }
 
@@ -19,8 +22,18 @@ describe('FakePaystackClient', () => {
     expect(r.authorizationUrl).toBe('http://localhost:3000/dev/paystack/R-1');
   });
 
-  test('initialize remembers the callback URL, as Paystack does', async () => {
+  test('refuses to verify a payment it did not create (never touches real payments)', async () => {
+    const ref = await paymentFor(500, undefined, { fake: false });
+    await expect(fake.verify(ref)).rejects.toBeInstanceOf(PaystackRejectedError);
+  });
+
+  test('rejects a reused reference, as Paystack does', async () => {
     const ref = await paymentFor(500);
+    await expect(fake.initialize({ reference: ref, amountKobo: 500, email: 'a@b.ng', callbackUrl: 'x', metadata: {} })).rejects.toBeInstanceOf(PaystackRejectedError);
+  });
+
+  test('initialize remembers the callback URL, as Paystack does', async () => {
+    const ref = await paymentFor(500, undefined, { fake: false });
     await fake.initialize({ reference: ref, amountKobo: 500, email: 'a@b.ng', callbackUrl: 'http://localhost:3000/track/abc', metadata: {} });
     const { data } = await adminClient().from('payments').select('raw').eq('reference', ref).single();
     expect(data!.raw).toMatchObject({ fake_callback: 'http://localhost:3000/track/abc' });

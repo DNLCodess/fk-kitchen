@@ -2,7 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { CURRENCY } from '@/config/payments';
 import { createAdminClient } from '@/lib/supabase/admin';
-import type { InitializeInput, PaystackClient, VerifiedTransaction } from './types';
+import { PaystackRejectedError, type InitializeInput, type PaystackClient, type VerifiedTransaction } from './types';
 
 export type FakeOutcome = 'success' | 'pending' | 'failed';
 /**
@@ -19,6 +19,11 @@ export class FakePaystackClient implements PaystackClient {
   constructor(private readonly siteUrl: string) {}
 
   async initialize(i: InitializeInput) {
+    const { data } = await createAdminClient().from('payments').select('raw').eq('reference', i.reference).maybeSingle();
+    // Like Paystack, a reference can be initialised only once.
+    if ((data?.raw as { fake_callback?: string } | null)?.fake_callback) {
+      throw new PaystackRejectedError(400, 'Duplicate Transaction Reference');
+    }
     // Paystack remembers where to send the customer back; the dev checkout page reads this.
     await setFakeFields(i.reference, { fake_callback: i.callbackUrl });
     return { authorizationUrl: `${this.siteUrl}/dev/paystack/${encodeURIComponent(i.reference)}`, accessCode: `fake_${i.reference}` };
@@ -30,7 +35,10 @@ export class FakePaystackClient implements PaystackClient {
       .select('amount_kobo, raw')
       .eq('reference', reference)
       .maybeSingle();
-    const outcome = (data?.raw as { fake_outcome?: FakeOutcome } | null)?.fake_outcome;
+    const raw = data?.raw as { fake_outcome?: FakeOutcome; fake_callback?: string } | null;
+    // Only payments this fake started: a developer machine must never re-verify a real payment.
+    if (!raw?.fake_callback) throw new PaystackRejectedError(404, 'Transaction reference not found');
+    const outcome = raw.fake_outcome;
     const status = outcome ?? 'abandoned';
     const paid = status === 'success';
     return {

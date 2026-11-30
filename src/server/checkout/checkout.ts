@@ -168,6 +168,7 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
           processing_fee_kobo: breakdown.processingFeeKobo,
           total_kobo: breakdown.totalKobo,
           expires_at: expiresAt.toISOString(),
+          env: serverEnv().appEnv,
         },
         p_items: breakdown.lines.map((l) => ({
           menu_item_id: l.itemId,

@@ -40,7 +40,7 @@ describe('job queue', () => {
     let [job] = await jobsOf(type);
     expect(job.status).toBe('queued');
     expect(new Date(job.run_at).getTime()).toBeGreaterThan(Date.now());
-    await db.from('jobs').update({ run_at: new Date().toISOString() }).eq('id', job.id);
+    await db.from('jobs').update({ run_at: new Date(Date.now() - 60_000).toISOString() }).eq('id', job.id);
     expect(await runDueJobs({ handlers })).toMatchObject({ dead: 1 });
     [job] = await jobsOf(type);
     expect(job.status).toBe('dead');
@@ -52,6 +52,21 @@ describe('job queue', () => {
     await enqueueJob(type as never, { test: true }, { dedupeKey: `${type}:1` });
     await enqueueJob(type as never, { test: true }, { dedupeKey: `${type}:1` });
     expect(await jobsOf(type)).toHaveLength(1);
+  });
+
+  test('a runner never claims another environment\'s jobs (local tests must not touch production)', async () => {
+    const type = `${T}_env`;
+    await db.from('jobs').insert({ type, payload: { test: true }, env: 'production' });
+    const ran: unknown[] = [];
+    await runDueJobs({ handlers: { [type]: async (p) => void ran.push(p) } });
+    expect(ran).toEqual([]);
+    expect((await jobsOf(type))[0].status).toBe('queued');
+  });
+
+  test('enqueued jobs are tagged with this environment', async () => {
+    const type = `${T}_tag`;
+    await enqueueJob(type as never, { test: true });
+    expect((await jobsOf(type))[0].env).toBe('local');
   });
 
   test('a job type with no handler is never claimed', async () => {
