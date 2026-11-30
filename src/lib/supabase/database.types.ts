@@ -157,6 +157,7 @@ export type Database = {
       }
       jobs: {
         Row: {
+          env: string
           attempts: number
           created_at: string
           dedupe_key: string | null
@@ -171,6 +172,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          env?: string
           attempts?: number
           created_at?: string
           dedupe_key?: string | null
@@ -185,6 +187,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          env?: string
           attempts?: number
           created_at?: string
           dedupe_key?: string | null
@@ -356,6 +359,7 @@ export type Database = {
       }
       orders: {
         Row: {
+          env: string
           attention: Database["public"]["Enums"]["attention_reason"] | null
           attention_note: string | null
           created_at: string
@@ -383,6 +387,7 @@ export type Database = {
           version: number
         }
         Insert: {
+          env?: string
           attention?: Database["public"]["Enums"]["attention_reason"] | null
           attention_note?: string | null
           created_at?: string
@@ -410,6 +415,7 @@ export type Database = {
           version?: number
         }
         Update: {
+          env?: string
           attention?: Database["public"]["Enums"]["attention_reason"] | null
           attention_note?: string | null
           created_at?: string
@@ -448,6 +454,7 @@ export type Database = {
       }
       payments: {
         Row: {
+          init_started_at: string | null
           access_code: string | null
           amount_kobo: number
           authorization_url: string | null
@@ -467,6 +474,7 @@ export type Database = {
           verified_via: string | null
         }
         Insert: {
+          init_started_at?: string | null
           access_code?: string | null
           amount_kobo: number
           authorization_url?: string | null
@@ -486,6 +494,7 @@ export type Database = {
           verified_via?: string | null
         }
         Update: {
+          init_started_at?: string | null
           access_code?: string | null
           amount_kobo?: number
           authorization_url?: string | null
@@ -683,6 +692,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_jobs_env: {
+        Args: { p_env: string; p_limit: number; p_lock_sec: number; p_types: string[] | null }
+        Returns: Database["public"]["Tables"]["jobs"]["Row"][]
+      }
+      claim_payment_start: { Args: { p_payment_id: string; p_stale_sec: number }; Returns: boolean }
       claim_jobs: {
         Args: { p_limit: number; p_lock_sec: number; p_types?: string[] }
         Returns: Database["public"]["Tables"]["jobs"]["Row"][]
