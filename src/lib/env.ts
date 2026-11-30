@@ -1,0 +1,51 @@
+import { z } from 'zod';
+
+export type AppEnv = 'local' | 'preview' | 'production';
+export type ServerEnv = {
+  appEnv: AppEnv;
+  supabaseUrl: string;
+  supabaseSecretKey: string;
+  paystackSecretKey: string | null;
+  jobsSecret: string;
+  siteUrl: string;
+};
+
+const schema = z.object({
+  APP_ENV: z.enum(['local', 'preview', 'production']).default('local'),
+  NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
+  SUPABASE_SECRET_KEY: z.string().min(1),
+  PAYSTACK_SECRET_KEY: z.string().optional(),
+  JOBS_SECRET: z.string().min(32, 'JOBS_SECRET must be at least 32 characters'),
+  SITE_URL: z.string().url().optional(),
+});
+
+/** Pure: validates raw env values (spec NFR-S4, E21). Throws with a readable message. */
+export function parseServerEnv(raw: Record<string, string | undefined>): ServerEnv {
+  const r = schema.safeParse(raw);
+  if (!r.success) {
+    const fields = r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid server environment: ${fields}`);
+  }
+  const e = r.data;
+  const key = e.PAYSTACK_SECRET_KEY?.trim() || null;
+  const prod = e.APP_ENV === 'production';
+  if (prod && !key) throw new Error('PAYSTACK_SECRET_KEY is required in production');
+  if (key?.startsWith('sk_live_') && !prod) throw new Error('A live Paystack key is not allowed outside production');
+  if (key?.startsWith('sk_test_') && prod) throw new Error('A test Paystack key is not allowed in production');
+  if (prod && !e.SITE_URL) throw new Error('SITE_URL is required in production');
+  return {
+    appEnv: e.APP_ENV,
+    supabaseUrl: e.NEXT_PUBLIC_SUPABASE_URL,
+    supabaseSecretKey: e.SUPABASE_SECRET_KEY,
+    paystackSecretKey: key,
+    jobsSecret: e.JOBS_SECRET,
+    siteUrl: (e.SITE_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
+  };
+}
+
+let cached: ServerEnv | null = null;
+/** Validated server environment, parsed once per process. Server-only. */
+export function serverEnv(): ServerEnv {
+  cached ??= parseServerEnv(process.env);
+  return cached;
+}

@@ -1,0 +1,36 @@
+import { describe, expect, test } from 'vitest';
+import { parseServerEnv } from '@/lib/env';
+
+const base = {
+  NEXT_PUBLIC_SUPABASE_URL: 'https://x.supabase.co',
+  SUPABASE_SECRET_KEY: 'sb_secret_x',
+  JOBS_SECRET: 'a'.repeat(32),
+};
+
+describe('parseServerEnv', () => {
+  test('rejects a live key outside production', () => {
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'local', PAYSTACK_SECRET_KEY: 'sk_live_x' })).toThrow(/live Paystack key/);
+  });
+  test('rejects a test key in production', () => {
+    expect(() =>
+      parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng', PAYSTACK_SECRET_KEY: 'sk_test_x' }),
+    ).toThrow(/test Paystack key/);
+  });
+  test('requires a key in production', () => {
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng' })).toThrow(/PAYSTACK_SECRET_KEY/);
+  });
+  test('allows an empty key locally (fake Paystack)', () => {
+    expect(parseServerEnv({ ...base, APP_ENV: 'local', PAYSTACK_SECRET_KEY: '' }).paystackSecretKey).toBeNull();
+  });
+  test('requires JOBS_SECRET of at least 32 chars', () => {
+    expect(() => parseServerEnv({ ...base, JOBS_SECRET: 'short' })).toThrow(/JOBS_SECRET/);
+  });
+  test('SITE_URL defaults locally and is required in production', () => {
+    expect(parseServerEnv({ ...base, APP_ENV: 'local' }).siteUrl).toBe('http://localhost:3000');
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'production', PAYSTACK_SECRET_KEY: 'sk_live_x' })).toThrow(/SITE_URL/);
+  });
+  test('accepts a valid production configuration', () => {
+    const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x' });
+    expect(env).toMatchObject({ appEnv: 'production', paystackSecretKey: 'sk_live_x', siteUrl: 'https://fk.ng' });
+  });
+});
