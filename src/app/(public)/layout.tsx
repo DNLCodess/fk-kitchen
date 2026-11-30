@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { CartProvider } from '@/components/cart/cart-provider';
 import { PaymentInProgressBanner } from '@/components/payment/payment-in-progress';
 import { getStoreSettings } from '@/server/catalog/menu';
@@ -12,7 +13,10 @@ export default async function PublicLayout({ children }: LayoutProps<'/'>) {
       fulfillmentOptions={options.length ? options : ['pickup']}
       kitchenPhone={settings.kitchenPhone}
     >
-      <PaymentInProgressBanner />
+      {/* Reads the URL (usePathname), so it must not block the static shell. */}
+      <Suspense fallback={null}>
+        <PaymentInProgressBanner />
+      </Suspense>
       {children}
     </CartProvider>
   );
