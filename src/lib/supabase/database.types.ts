@@ -657,6 +657,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      hit_rate_limit: {
+        Args: { p_key: string; p_limit: number; p_window_sec: number }
+        Returns: { allowed: boolean; retry_after_sec: number }[]
+      }
       transition_order: {
         Args: {
           p_actor: string
