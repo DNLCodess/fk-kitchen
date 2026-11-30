@@ -6,15 +6,28 @@ export type Cart = { lines: Record<string, number>; fulfillment: Fulfillment };
 export const EMPTY_CART: Cart = Object.freeze({ lines: {}, fulfillment: 'delivery' }) as Cart;
 export const DEFAULT_MAX_QTY = 20;
 
-export function setQty(cart: Cart, id: string, qty: number): Cart {
+export const DEFAULT_MAX_ITEMS = 50;
+
+/** Set a line's quantity, clamped so the whole order stays within `maxItems` (FR-5). */
+export function setQty(cart: Cart, id: string, qty: number, maxItems = Infinity): Cart {
   const lines = { ...cart.lines };
-  if (qty <= 0) delete lines[id];
-  else lines[id] = Math.floor(qty);
+  const others = Object.entries(lines).reduce((s, [k, q]) => (k === id ? s : s + q), 0);
+  const allowed = Math.min(Math.floor(qty), Math.max(0, maxItems - others));
+  if (allowed <= 0) delete lines[id];
+  else lines[id] = allowed;
   return { ...cart, lines };
 }
 
-export function addItem(cart: Cart, id: string, maxQty = DEFAULT_MAX_QTY): Cart {
-  return setQty(cart, id, Math.min((cart.lines[id] ?? 0) + 1, maxQty));
+/** True when one more item would take the order over its cap. */
+export function wouldExceedOrderCap(cart: Cart, maxItems: number): boolean {
+  return Object.values(cart.lines).reduce((s, q) => s + q, 0) >= maxItems;
+}
+
+/** Add one; returns the same cart object when a cap blocks it. */
+export function addItem(cart: Cart, id: string, maxQty = DEFAULT_MAX_QTY, maxItems = Infinity): Cart {
+  const current = cart.lines[id] ?? 0;
+  if (current >= maxQty || wouldExceedOrderCap(cart, maxItems)) return cart;
+  return setQty(cart, id, current + 1, maxItems);
 }
 
 export function setFulfillment(cart: Cart, fulfillment: Fulfillment): Cart {

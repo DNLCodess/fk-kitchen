@@ -11,24 +11,32 @@ const OPTIONS: Array<{ value: Fulfillment; label: string }> = [
 
 /** Delivery / Pickup segmented control bound to the cart. `tone` matches the background it sits on. */
 export function FulfillmentToggle({ tone = 'dark', className = '' }: { tone?: 'dark' | 'light'; className?: string }) {
-  const { cart, setMode } = useCart();
+  const { cart, setMode, fulfillmentOptions } = useCart();
+  const options = OPTIONS.filter((o) => fulfillmentOptions.includes(o.value));
   const track = tone === 'dark' ? 'bg-white/10' : 'bg-soft';
   const idle = tone === 'dark' ? 'text-[var(--on-forest)]' : 'text-ink-2';
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  if (options.length === 1) {
+    return (
+      <div className={`flex h-12 items-center justify-center rounded-xl p-1 text-sm font-semibold ${track} ${tone === 'dark' ? 'text-white' : 'text-ink'} ${className}`}>
+        {options[0].label}
+      </div>
+    );
+  }
 
   // Radio-group keyboard pattern: arrows move and select, only the checked option is a tab stop.
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const next = (index + step + OPTIONS.length) % OPTIONS.length;
-    setMode(OPTIONS[next].value);
+    const next = (index + step + options.length) % options.length;
+    setMode(options[next].value);
     refs.current[next]?.focus();
   };
 
   return (
     <div role="radiogroup" aria-label="Delivery or pickup" className={`grid grid-cols-2 rounded-xl p-1 ${track} ${className}`}>
-      {OPTIONS.map((o, i) => (
+      {options.map((o, i) => (
         <button
           key={o.value}
           ref={(el) => {
