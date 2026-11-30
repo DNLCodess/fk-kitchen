@@ -1,11 +1,15 @@
 import 'server-only';
+import { randomBytes } from 'node:crypto';
 import { CURRENCY } from '@/config/payments';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { InitializeInput, PaystackClient, VerifiedTransaction } from './types';
 
 export type FakeOutcome = 'success' | 'pending' | 'failed';
-/** Signs fake webhooks in local development, where no Paystack key exists. */
-export const FAKE_WEBHOOK_SECRET = 'fk-fake-paystack-dev-only';
+/**
+ * Signs fake webhooks in local development, where no Paystack key exists. Random per server
+ * process (never a constant in this public repo), so only this process can produce a valid one.
+ */
+export const FAKE_WEBHOOK_SECRET = randomBytes(32).toString('hex');
 
 /**
  * Local/test stand-in for Paystack (plan D2). Checkout goes to /dev/paystack/<reference>;

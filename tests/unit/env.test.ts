@@ -23,11 +23,18 @@ describe('parseServerEnv', () => {
     expect(parseServerEnv({ ...base, APP_ENV: 'local', PAYSTACK_SECRET_KEY: '' }).paystackSecretKey).toBeNull();
   });
   test('requires JOBS_SECRET of at least 32 chars', () => {
-    expect(() => parseServerEnv({ ...base, JOBS_SECRET: 'short' })).toThrow(/JOBS_SECRET/);
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'local', JOBS_SECRET: 'short' })).toThrow(/JOBS_SECRET/);
   });
   test('SITE_URL defaults locally and is required in production', () => {
     expect(parseServerEnv({ ...base, APP_ENV: 'local' }).siteUrl).toBe('http://localhost:3000');
     expect(() => parseServerEnv({ ...base, APP_ENV: 'production', PAYSTACK_SECRET_KEY: 'sk_live_x' })).toThrow(/SITE_URL/);
+  });
+  test('requires APP_ENV explicitly (no silent default)', () => {
+    expect(() => parseServerEnv({ ...base })).toThrow(/APP_ENV/);
+  });
+  test('requires a Paystack key in preview (the fake is local-only)', () => {
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'preview' })).toThrow(/PAYSTACK_SECRET_KEY/);
+    expect(parseServerEnv({ ...base, APP_ENV: 'preview', PAYSTACK_SECRET_KEY: 'sk_test_x' }).paystackSecretKey).toBe('sk_test_x');
   });
   test('accepts a valid production configuration', () => {
     const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x' });

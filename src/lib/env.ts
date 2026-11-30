@@ -11,7 +11,7 @@ export type ServerEnv = {
 };
 
 const schema = z.object({
-  APP_ENV: z.enum(['local', 'preview', 'production']).default('local'),
+  APP_ENV: z.enum(['local', 'preview', 'production'], { error: 'APP_ENV must be local, preview or production' }),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   SUPABASE_SECRET_KEY: z.string().min(1),
   PAYSTACK_SECRET_KEY: z.string().optional(),
@@ -29,7 +29,9 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
   const e = r.data;
   const key = e.PAYSTACK_SECRET_KEY?.trim() || null;
   const prod = e.APP_ENV === 'production';
-  if (prod && !key) throw new Error('PAYSTACK_SECRET_KEY is required in production');
+  // The fake Paystack (no key) is allowed only on a developer's machine. Preview shares the live
+  // database, so a fake there would let anyone forge payments.
+  if (e.APP_ENV !== 'local' && !key) throw new Error(`PAYSTACK_SECRET_KEY is required when APP_ENV is ${e.APP_ENV}`);
   if (key?.startsWith('sk_live_') && !prod) throw new Error('A live Paystack key is not allowed outside production');
   if (key?.startsWith('sk_test_') && prod) throw new Error('A test Paystack key is not allowed in production');
   if (prod && !e.SITE_URL) throw new Error('SITE_URL is required in production');
