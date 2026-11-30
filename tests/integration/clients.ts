@@ -15,12 +15,16 @@ export const anonClient = () =>
 export const TEST_REF_PREFIX = 'FK-TEST-';
 /** Deliberately fake Nigerian number so a test order can never message a real person. */
 export const TEST_PHONE = '+2348000000000';
+/** Distinct fake numbers sharing TEST_PHONE's prefix (separate per-phone rate-limit buckets). */
+export const testPhone = (n: number) => `+23480000000${String(n % 100).padStart(2, '0')}`;
 
 /** Remove every order created by these tests (cascades to items, events, payments, refunds). */
 export async function deleteTestOrders() {
   const db = adminClient();
   await db.from('orders').delete().like('public_ref', `${TEST_REF_PREFIX}%`);
-  await db.from('orders').delete().eq('customer_phone', TEST_PHONE);
+  await db.from('orders').delete().like('customer_phone', '+23480000000%');
+  await db.from('rate_limits').delete().like('key', '%+23480000000%');
+  await db.from('rate_limits').delete().like('key', '%:test-%');
 }
 
 let n = 0;
