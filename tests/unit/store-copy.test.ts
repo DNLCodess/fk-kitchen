@@ -34,3 +34,9 @@ test('withFullStop adds one only when missing', async () => {
   expect(withFullStop('Both fillings in one wrap.')).toBe('Both fillings in one wrap.');
   expect(withFullStop('Really good!')).toBe('Really good!');
 });
+
+test('heroLine does not promise delivery while delivery is switched off', async () => {
+  const { heroLine } = await import('@/lib/store-copy');
+  expect(heroLine(null, { delivery: false })).toBe('Steamed in leaves the Ibadan way. Order online and pick up hot from the kitchen.');
+  expect(heroLine(null, { delivery: true })).toMatch(/Delivered across the city/);
+});

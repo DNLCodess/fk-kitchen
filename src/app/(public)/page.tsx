@@ -31,6 +31,7 @@ async function Home() {
         kitchenAddress={settings.kitchenAddress}
         prepMinutes={settings.prepBufferMin}
         heroImage={null}
+        deliveryEnabled={settings.deliveryEnabled}
       />
       <main id="menu" className="mx-auto w-full max-w-6xl pb-28">
         <div className="px-4 pt-6 md:px-10">

@@ -110,4 +110,17 @@ describe('tracking', () => {
     expect(await getTrackingView(tokens[0])).toBeNull();
     for (const t of tokens.slice(1)) expect((await getTrackingView(t))!.ref).toBe(o.ref);
   }, 30_000);
+
+  test('a pending bank transfer shows as pending_bank after the customer returns, and stays that way', async () => {
+    const o = await placed();
+    const { data: ord } = await db.from('orders').select('id, payments(reference)').eq('public_ref', o.ref).single();
+    const { setFakeFields } = await import('@/server/payments/paystack/fake');
+    await setFakeFields(ord!.payments[0].reference, { fake_outcome: 'pending' });
+    await verifyForCustomer(o.token);
+    expect((await getTrackingView(o.token))!.paymentState).toBe('pending_bank');
+    await db.from('payments').update({ last_verified_at: null }).eq('reference', ord!.payments[0].reference);
+    await db.from('rate_limits').delete().eq('key', `verify:${ord!.id}`);
+    await verifyForCustomer(o.token);
+    expect((await getTrackingView(o.token))!.paymentState).toBe('pending_bank');
+  }, SLOW);
 });

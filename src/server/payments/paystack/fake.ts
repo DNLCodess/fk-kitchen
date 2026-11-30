@@ -19,6 +19,8 @@ export class FakePaystackClient implements PaystackClient {
   constructor(private readonly siteUrl: string) {}
 
   async initialize(i: InitializeInput) {
+    // Paystack remembers where to send the customer back; the dev checkout page reads this.
+    await setFakeFields(i.reference, { fake_callback: i.callbackUrl });
     return { authorizationUrl: `${this.siteUrl}/dev/paystack/${encodeURIComponent(i.reference)}`, accessCode: `fake_${i.reference}` };
   }
 
@@ -42,4 +44,13 @@ export class FakePaystackClient implements PaystackClient {
       raw: { fake: true, outcome: status },
     };
   }
+}
+
+/** Merge fields into payments.raw for the fake (dev/test only). */
+export async function setFakeFields(reference: string, fields: Record<string, string>): Promise<void> {
+  const db = createAdminClient();
+  const { data } = await db.from('payments').select('raw').eq('reference', reference).maybeSingle();
+  if (!data) return;
+  const raw = { ...((data.raw as Record<string, unknown> | null) ?? {}), ...fields };
+  await db.from('payments').update({ raw: raw as never }).eq('reference', reference);
 }

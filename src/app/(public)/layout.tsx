@@ -3,5 +3,15 @@ import { getStoreSettings } from '@/server/catalog/menu';
 
 export default async function PublicLayout({ children }: LayoutProps<'/'>) {
   const settings = await getStoreSettings();
-  return <CartProvider maxQtyPerItem={settings.maxQtyPerItem}>{children}</CartProvider>;
+  const options = [settings.deliveryEnabled && 'delivery', settings.pickupEnabled && 'pickup'].filter(Boolean) as ('delivery' | 'pickup')[];
+  return (
+    <CartProvider
+      maxQtyPerItem={settings.maxQtyPerItem}
+      maxItemsPerOrder={settings.maxItemsPerOrder}
+      fulfillmentOptions={options.length ? options : ['pickup']}
+      kitchenPhone={settings.kitchenPhone}
+    >
+      {children}
+    </CartProvider>
+  );
 }

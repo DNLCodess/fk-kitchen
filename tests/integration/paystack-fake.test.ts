@@ -19,6 +19,13 @@ describe('FakePaystackClient', () => {
     expect(r.authorizationUrl).toBe('http://localhost:3000/dev/paystack/R-1');
   });
 
+  test('initialize remembers the callback URL, as Paystack does', async () => {
+    const ref = await paymentFor(500);
+    await fake.initialize({ reference: ref, amountKobo: 500, email: 'a@b.ng', callbackUrl: 'http://localhost:3000/track/abc', metadata: {} });
+    const { data } = await adminClient().from('payments').select('raw').eq('reference', ref).single();
+    expect(data!.raw).toMatchObject({ fake_callback: 'http://localhost:3000/track/abc' });
+  });
+
   test('an unpaid checkout verifies as abandoned', async () => {
     const ref = await paymentFor(91371);
     expect((await fake.verify(ref)).status).toBe('abandoned');

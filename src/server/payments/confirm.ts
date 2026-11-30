@@ -24,24 +24,26 @@ const DUPLICATE_WINDOW_MS = 60 * 60_000;
 export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia, db: Db = createAdminClient()): Promise<{ outcome: ApplyOutcome }> {
   const { data: pay } = await db
     .from('payments')
-    .select('id, order_id, amount_kobo, kind')
+    .select('id, order_id, amount_kobo, kind, raw')
     .eq('reference', tx.reference)
     .maybeSingle();
   if (!pay) return { outcome: 'unknown_reference' };
+  // Keep whatever else is stored on the payment (e.g. the dev fake's settings); record the latest answer.
+  const raw = { ...((pay.raw as Record<string, unknown> | null) ?? {}), verify: tx.raw } as never;
 
   if (STILL_PAYING.includes(tx.status)) {
-    await db.from('payments').update({ status: 'pending', raw: tx.raw as never }).eq('id', pay.id).neq('status', 'success');
+    await db.from('payments').update({ status: 'pending', raw }).eq('id', pay.id).neq('status', 'success');
     return { outcome: 'pending' };
   }
   if (tx.status !== 'success') {
     const status = tx.status === 'abandoned' ? 'abandoned' : 'failed';
-    await db.from('payments').update({ status, raw: tx.raw as never }).eq('id', pay.id).neq('status', 'success');
+    await db.from('payments').update({ status, raw }).eq('id', pay.id).neq('status', 'success');
     return { outcome: 'failed' };
   }
 
   if (tx.amountKobo !== Number(pay.amount_kobo) || tx.currency !== CURRENCY) {
     const note = `Paystack reported ${formatNaira(tx.amountKobo)} ${tx.currency}; expected ${formatNaira(Number(pay.amount_kobo))} (${pay.amount_kobo} kobo) ${CURRENCY}.`;
-    await db.from('payments').update({ status: 'failed', raw: tx.raw as never }).eq('id', pay.id).neq('status', 'success');
+    await db.from('payments').update({ status: 'failed', raw }).eq('id', pay.id).neq('status', 'success');
     await db.from('orders').update({ attention: 'amount_mismatch', attention_note: note }).eq('id', pay.order_id).in('status', ['pending_payment', 'expired']);
     return { outcome: 'mismatch' };
   }
@@ -51,7 +53,7 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
     const { data: order } = await db.from('orders').select('id, status, version, fulfillment').eq('id', pay.order_id).single();
     const status = order!.status as OrderStatus;
     if (status !== 'pending_payment' && status !== 'expired') {
-      await markPaymentSuccess(db, pay.id, tx, via);
+      await markPaymentSuccess(db, pay.id, tx, via, raw);
       return { outcome: 'already_paid' };
     }
     try {
@@ -68,7 +70,7 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
       if (e instanceof ConflictError) continue;
       throw e;
     }
-    await markPaymentSuccess(db, pay.id, tx, via);
+    await markPaymentSuccess(db, pay.id, tx, via, raw);
     if (status === 'expired') {
       await db.from('orders').update({ attention: 'late_payment', attention_note: 'Paid after the order had expired. Cook it, or refund.' }).eq('id', order!.id);
       return { outcome: 'late_paid' };
@@ -79,7 +81,7 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
   return { outcome: 'already_paid' };
 }
 
-async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransaction, via: VerifyVia) {
+async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransaction, via: VerifyVia, raw: never) {
   await db
     .from('payments')
     .update({
@@ -88,7 +90,7 @@ async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransac
       channel: tx.channel,
       fee_kobo: tx.feesKobo,
       verified_via: via,
-      raw: tx.raw as never,
+      raw,
     })
     .eq('id', paymentId)
     .neq('status', 'success');
