@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCart } from '@/components/cart/cart-provider';
 import { cartLines } from '@/lib/cart';
 import { formatNaira } from '@/lib/money';
 import { normalizeNigerianPhone, whatsappLink } from '@/lib/phone';
 import type { MenuItem } from '@/server/catalog/types';
 import type { Breakdown, CheckoutError, CheckoutResult } from '@/server/checkout/checkout';
+import { clearPending, readPending, savePending, type PendingPayment } from '@/components/payment/storage';
 import { BreakdownTable } from './breakdown';
 
 export type PreviewFn = (input: { items: { id: string; qty: number }[]; fulfillment: 'pickup' | 'delivery' }) => Promise<{ ok: true; breakdown: Breakdown } | CheckoutError>;
@@ -58,7 +59,14 @@ export function CheckoutFlow({
   const [errors, setErrors] = useState<Partial<Record<keyof Details, string>>>({});
   const [step, setStep] = useState<Step>({ kind: 'details' });
   const [busy, setBusy] = useState(false);
+  const [inProgress, setInProgress] = useState<PendingPayment | null>(null);
   const inFlight = useRef(false);
+
+  // Paying twice is the costliest mistake (E50): warn if this device is mid-payment.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read device storage once after mount
+    setInProgress(readPending());
+  }, []);
 
   const { orderable, unavailable } = cartLines(cart, menu);
   const items = orderable.map((l) => ({ id: l.id, qty: l.quantity }));
@@ -74,6 +82,30 @@ export function CheckoutFlow({
         body={items.length === 0 ? 'Add something from the menu first.' : 'Remove them from your cart, then come back to pay.'}
         wa={wa}
       />
+    );
+  }
+
+  if (inProgress && step.kind === 'details') {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-[28px] leading-tight">You have a payment in progress for {inProgress.ref}</h1>
+        <p className="text-[15px] text-ink-2">Check it before paying again, so you&apos;re not charged twice.</p>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/track/${inProgress.token}`} className="flex h-12 flex-[1_1_150px] items-center justify-center rounded-xl bg-forest px-4 text-[15px] font-semibold whitespace-nowrap text-white">
+            Check payment
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              clearPending();
+              setInProgress(null);
+            }}
+            className="h-12 flex-[1_1_150px] rounded-xl border-[1.5px] border-forest px-4 text-[15px] font-semibold whitespace-nowrap text-forest"
+          >
+            Start a new order
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -108,7 +140,11 @@ export function CheckoutFlow({
         }),
       });
       const r = (await res.json()) as CheckoutResult;
-      if (r.ok) return onRedirect(r.authorizationUrl, r);
+      if (r.ok) {
+        // Remember the order on the device first: the browser may be killed in the bank app (FR-14a).
+        if (r.trackingToken) savePending({ ref: r.orderRef, token: r.trackingToken, authorizationUrl: r.authorizationUrl, at: Date.now() });
+        return onRedirect(r.authorizationUrl, r);
+      }
       if (r.error === 'PRICE_CHANGED') setStep({ kind: 'price_changed', from: expected, to: r.breakdown });
       else setStep({ kind: 'error', error: r });
     } catch {

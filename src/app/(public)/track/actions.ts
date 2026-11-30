@@ -12,6 +12,11 @@ export async function checkPaymentAction(token: string): Promise<TrackingView | 
   return getTrackingView(token);
 }
 
+/** Current state of an order the device remembers paying for (no verification, no side effects). */
+export async function pendingStatusAction(token: string): Promise<TrackingView | null> {
+  return getTrackingView(token);
+}
+
 export type LookupState = { error: string | null };
 
 /** "Find your order" by phone and order ref (FR-35). */

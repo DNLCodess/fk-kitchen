@@ -129,6 +129,11 @@ export function CartProvider({
   );
 }
 
+/** The cart API, or null outside a CartProvider (for components that work either way). */
+export function useCartMaybe(): CartApi | null {
+  return useContext(CartContext);
+}
+
 export function useCart(): CartApi {
   const ctx = useContext(CartContext);
   if (!ctx) throw new Error('useCart must be used inside <CartProvider>');

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CartProvider } from '@/components/cart/cart-provider';
 import { CheckoutFlow } from '@/components/checkout/checkout-flow';
+import { clearPending, readPending, savePending } from '@/components/payment/storage';
 import type { MenuItem } from '@/server/catalog/types';
 
 const ef: MenuItem = { id: '11111111-1111-4111-8111-111111111111', slug: 'egg-and-fish-moinmoin', name: 'Egg & Fish', description: null, priceKobo: 90000, imagePath: null, isAvailable: true, isFeatured: true, badge: null, sortOrder: 0 };
@@ -12,10 +13,10 @@ const breakdown = (total: number) => ({
 });
 const preview = vi.fn(async () => ({ ok: true as const, breakdown: breakdown(182843) }));
 
-function ui(options: ('pickup' | 'delivery')[] = ['pickup']) {
+function ui(options: ('pickup' | 'delivery')[] = ['pickup'], onRedirect = vi.fn()) {
   return render(
     <CartProvider maxQtyPerItem={20} fulfillmentOptions={options}>
-      <CheckoutFlow menu={[ef]} isOpen closedMessage={null} kitchenAddress="E9/341 Olaogun, Old Ife Road, Ibadan" kitchenPhone="+2349059445993" prepMinutes={15} preview={preview} />
+      <CheckoutFlow menu={[ef]} isOpen closedMessage={null} kitchenAddress="E9/341 Olaogun, Old Ife Road, Ibadan" kitchenPhone="+2349059445993" prepMinutes={15} preview={preview} onRedirect={onRedirect} />
     </CartProvider>,
   );
 }
@@ -34,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  clearPending();
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -90,5 +92,25 @@ describe('CheckoutFlow', () => {
     await screen.findByLabelText('Full name');
     expect(screen.queryByRole('radio', { name: 'Delivery' })).toBeNull();
     expect(screen.getByText('E9/341 Olaogun, Old Ife Road, Ibadan')).toBeTruthy();
+  });
+
+  test('a successful Pay remembers the order on the device before leaving for Paystack', async () => {
+    const token = 'k'.repeat(43);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, orderRef: 'FK-4M8D', trackingToken: token, authorizationUrl: 'https://checkout.paystack.com/abc' }))));
+    const onRedirect = vi.fn();
+    ui(['pickup'], onRedirect);
+    fireEvent.click(await toReview());
+    await waitFor(() => expect(onRedirect).toHaveBeenCalledWith('https://checkout.paystack.com/abc', expect.anything()));
+    expect(readPending()).toMatchObject({ ref: 'FK-4M8D', token, authorizationUrl: 'https://checkout.paystack.com/abc' });
+  });
+
+  test('warns before a new payment while another is in progress', async () => {
+    savePending({ ref: 'FK-9H2P', token: 'p'.repeat(43), authorizationUrl: 'x', at: Date.now() });
+    ui();
+    expect(await screen.findByText(/payment in progress for FK-9H2P/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Check payment' }).getAttribute('href')).toBe(`/track/${'p'.repeat(43)}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new order' }));
+    expect(await screen.findByLabelText('Full name')).toBeTruthy();
+    expect(readPending()).toBeNull();
   });
 });

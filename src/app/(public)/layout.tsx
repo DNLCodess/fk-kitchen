@@ -1,4 +1,5 @@
 import { CartProvider } from '@/components/cart/cart-provider';
+import { PaymentInProgressBanner } from '@/components/payment/payment-in-progress';
 import { getStoreSettings } from '@/server/catalog/menu';
 
 export default async function PublicLayout({ children }: LayoutProps<'/'>) {
@@ -11,6 +12,7 @@ export default async function PublicLayout({ children }: LayoutProps<'/'>) {
       fulfillmentOptions={options.length ? options : ['pickup']}
       kitchenPhone={settings.kitchenPhone}
     >
+      <PaymentInProgressBanner />
       {children}
     </CartProvider>
   );
