@@ -1,0 +1,162 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Leaf } from '@/components/brand/leaf';
+import { formatNaira } from '@/lib/money';
+import { whatsappLink } from '@/lib/phone';
+import type { OrderStatus } from '@/server/orders/state-machine';
+import type { TrackingView } from '@/server/tracking/view-model';
+import { checkPaymentAction } from '@/app/(public)/track/actions';
+
+const POLL_MS = 10_000;
+const POLL_FOR_MS = 10 * 60_000;
+
+const STEPS: Record<'pickup' | 'delivery', { status: OrderStatus; label: string }[]> = {
+  pickup: [
+    { status: 'paid', label: 'Paid' },
+    { status: 'preparing', label: 'Being packed' },
+    { status: 'ready', label: 'Ready for pickup' },
+    { status: 'picked_up', label: 'Picked up' },
+  ],
+  delivery: [
+    { status: 'paid', label: 'Paid' },
+    { status: 'preparing', label: 'Being packed' },
+    { status: 'out_for_delivery', label: 'On the way' },
+    { status: 'delivered', label: 'Delivered' },
+  ],
+};
+const ORDER: OrderStatus[] = ['paid', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'picked_up'];
+
+function headline(v: TrackingView): { title: string; body: string } {
+  switch (v.paymentState) {
+    case 'awaiting':
+      return { title: 'Finish paying to place your order', body: 'Your order is saved. Nothing has been charged yet.' };
+    case 'pending_bank':
+      return {
+        title: 'Waiting for your bank to confirm',
+        body: "This can take a few minutes for transfers and USSD. We'll update this page as soon as Paystack confirms.",
+      };
+    case 'failed':
+      return { title: "Payment didn't go through", body: 'Nothing was charged for this attempt. You can try again from the menu.' };
+    case 'expired':
+      return {
+        title: 'This order expired before payment arrived',
+        body: "If money left your account, Paystack normally reverses it within a few hours. If it doesn't, message us and we'll sort it out.",
+      };
+    default:
+      if (v.status === 'cancelled') return { title: 'Order cancelled', body: 'Your refund is being processed. Message us if you have questions.' };
+      return { title: 'Thank you, your order is in', body: v.fulfillment === 'pickup' ? "We'll have it ready at the kitchen." : "We'll send it out as soon as it's packed." };
+  }
+}
+
+export function TrackStatus({
+  token,
+  initial,
+  check = checkPaymentAction,
+}: {
+  token: string;
+  initial: TrackingView;
+  check?: (token: string) => Promise<TrackingView | null>;
+}) {
+  const [view, setView] = useState(initial);
+  const [polling, setPolling] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const started = useRef(0);
+  const h = headline(view);
+  const wa = whatsappLink(view.kitchenPhone, `Hello FK Kitchen, about order ${view.ref}.`);
+
+  useEffect(() => {
+    if (!polling || view.paymentState === 'paid') return;
+    const id = setInterval(async () => {
+      if (Date.now() - started.current > POLL_FOR_MS) return setPolling(false);
+      const next = await check(token);
+      if (next) setView(next);
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [polling, view.paymentState, check, token]);
+
+  const sentMoney = async () => {
+    setChecking(true);
+    started.current = Date.now();
+    const next = await check(token);
+    if (next) setView(next);
+    setChecking(false);
+    setPolling(true);
+  };
+
+  const steps = STEPS[view.fulfillment];
+  const reached = ORDER.indexOf(view.status);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className="text-sm font-semibold text-ink-2">Order {view.ref}</p>
+        <h1 className="mt-1 text-[28px] leading-tight">{h.title}</h1>
+        <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{h.body}</p>
+      </div>
+
+      {view.paymentState === 'awaiting' && view.authorizationUrl && (
+        <a href={view.authorizationUrl} className="flex h-12 items-center justify-center rounded-xl bg-forest px-5 text-[15px] font-semibold whitespace-nowrap text-white">
+          Resume payment
+        </a>
+      )}
+
+      {view.paymentState === 'pending_bank' && (
+        <div className="space-y-3 rounded-2xl border border-line bg-[var(--warn-tint)] p-4">
+          <button
+            type="button"
+            onClick={sentMoney}
+            disabled={checking}
+            className="h-12 w-full rounded-xl bg-forest px-5 text-[15px] font-semibold whitespace-nowrap text-white disabled:opacity-70"
+          >
+            I&apos;ve sent the money
+          </button>
+          <p role="status" className="text-[13.5px] text-[var(--warn-text)]">
+            {checking ? 'Checking with Paystack…' : polling ? 'Still waiting. We check every 10 seconds, no need to pay again.' : 'Tap after your bank shows the debit.'}
+          </p>
+        </div>
+      )}
+
+      {view.paymentState === 'paid' && view.status !== 'cancelled' && (
+        <ol className="space-y-3" aria-label="Order progress">
+          {steps.map((s, i) => {
+            const idx = ORDER.indexOf(s.status);
+            const done = idx <= reached && reached >= 0;
+            const current = done && (i === steps.length - 1 || ORDER.indexOf(steps[i + 1].status) > reached);
+            return (
+              <li key={s.status} className="flex items-center gap-3 text-[15px]">
+                <Leaf variant={current ? 'current' : done ? 'default' : 'todo'} size={24} />
+                <span className={done ? 'font-semibold text-ink' : 'text-ink-2'}>{s.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      <section aria-label="Receipt" className="rounded-2xl border border-line p-4">
+        <ul className="space-y-1.5 text-[15px]">
+          {view.items.map((i) => (
+            <li key={i.name} className="flex justify-between gap-3">
+              <span>
+                {i.qty} × {i.name}
+              </span>
+              <span>{formatNaira(i.lineTotalKobo)}</span>
+            </li>
+          ))}
+        </ul>
+        <dl className="mt-3 space-y-1 border-t border-line pt-3 text-[14px] text-ink-2">
+          <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatNaira(view.breakdown.subtotalKobo)}</dd></div>
+          {view.breakdown.deliveryFeeKobo > 0 && (
+            <div className="flex justify-between"><dt>Delivery</dt><dd>{formatNaira(view.breakdown.deliveryFeeKobo)}</dd></div>
+          )}
+          <div className="flex justify-between"><dt>Payment processing (Paystack)</dt><dd>{formatNaira(view.breakdown.processingFeeKobo)}</dd></div>
+          <div className="flex justify-between pt-1 text-[16px] font-semibold text-ink"><dt>Total</dt><dd>{formatNaira(view.breakdown.totalKobo)}</dd></div>
+        </dl>
+      </section>
+
+      <a href={wa} className="flex h-12 items-center justify-center rounded-xl border-[1.5px] border-forest px-5 text-[15px] font-semibold whitespace-nowrap text-forest">
+        Message us on WhatsApp
+      </a>
+    </div>
+  );
+}
