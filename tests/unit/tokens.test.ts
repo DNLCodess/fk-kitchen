@@ -30,8 +30,11 @@ describe('order refs', () => {
 });
 
 describe('clientIp', () => {
-  test('uses the first x-forwarded-for entry', () => {
-    expect(clientIp(new Headers({ 'x-forwarded-for': '1.2.3.4, 10.0.0.1' }))).toBe('1.2.3.4');
+  test('prefers the platform-set x-real-ip over anything the client sent', () => {
+    expect(clientIp(new Headers({ 'x-real-ip': '9.9.9.9', 'x-forwarded-for': '1.2.3.4' }))).toBe('9.9.9.9');
+  });
+  test('otherwise uses the right-most x-forwarded-for entry (added by the proxy), not the spoofable left-most', () => {
+    expect(clientIp(new Headers({ 'x-forwarded-for': 'spoofed.1.1.1, 5.6.7.8' }))).toBe('5.6.7.8');
   });
   test('falls back to unknown', () => {
     expect(clientIp(new Headers())).toBe('unknown');
