@@ -4,8 +4,7 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { TrackStatus } from '@/components/tracking/track-status';
-import { verifyOrderPayment } from '@/server/payments/verify-order';
-import { getTrackingView, orderIdForToken } from '@/server/tracking/tracking';
+import { getTrackingView, verifyForCustomer } from '@/server/tracking/tracking';
 
 export const metadata: Metadata = { title: 'Your order', robots: { index: false, follow: false } };
 
@@ -31,15 +30,8 @@ async function Track({ params }: { params: Promise<{ token: string }> }) {
   if (!view) notFound();
   // Verify-on-return (spec §10.2 path 2): the customer just came back from Paystack.
   if (view.paymentState === 'awaiting' || view.paymentState === 'pending_bank') {
-    const id = await orderIdForToken(token);
-    if (id) {
-      try {
-        await verifyOrderPayment(id, 'verify');
-        view = (await getTrackingView(token)) ?? view;
-      } catch (e) {
-        console.error('[track] verify-on-return failed', e instanceof Error ? e.message : e);
-      }
-    }
+    await verifyForCustomer(token);
+    view = (await getTrackingView(token)) ?? view;
   }
   return <TrackStatus token={token} initial={view} />;
 }

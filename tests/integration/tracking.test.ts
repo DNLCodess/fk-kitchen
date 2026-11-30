@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { computeTotals } from '@/lib/paystack-fee';
 import { checkout } from '@/server/checkout/checkout';
-import { getTrackingView, lookupOrder } from '@/server/tracking/tracking';
+import { getTrackingView, lookupOrder, verifyForCustomer } from '@/server/tracking/tracking';
 import { adminClient, deleteTestOrders, testPhone } from './clients';
 
-afterAll(deleteTestOrders);
+afterAll(async () => {
+  await db.from('rate_limits').delete().eq('key', 'lookup:ref:FK-ZZZZ');
+  await deleteTestOrders();
+});
 const db = adminClient();
 const SLOW = 20_000;
 let item: { id: string; price: number; name: string };
@@ -47,24 +50,42 @@ describe('tracking', () => {
 
   test('lookup with a wrong phone returns a generic not found', async () => {
     const o = await placed();
-    expect(await lookupOrder({ phone: '0803 000 0000', ref: o.ref }, { ip: `test-${randomUUID()}` })).toEqual({ found: false });
+    expect(await lookupOrder({ phone: testPhone(98), ref: o.ref }, { ip: `test-${randomUUID()}` })).toEqual({ found: false });
     expect(await lookupOrder({ phone: o.phone, ref: 'FK-ZZZZ' }, { ip: `test-${randomUUID()}` })).toEqual({ found: false });
   }, SLOW);
 
-  test('lookup accepts any phone format and lower-case ref, and rotates the token', async () => {
+  test('lookup accepts any phone format and lower-case ref; the old link keeps working', async () => {
     const o = await placed();
     const local = `0${o.phone.slice(4)}`;
     const r = await lookupOrder({ phone: local, ref: o.ref.toLowerCase() }, { ip: `test-${randomUUID()}` });
     expect(r.found).toBe(true);
     if (!r.found) return;
-    expect(await getTrackingView(o.token)).toBeNull();
+    expect(r.token).not.toBe(o.token);
     expect((await getTrackingView(r.token))!.ref).toBe(o.ref);
+    expect((await getTrackingView(o.token))!.ref).toBe(o.ref);
   }, SLOW);
+
+  test('lookup is limited per phone number, whatever the IP', async () => {
+    const o = await placed();
+    const results = [];
+    for (let k = 0; k < 6; k++) results.push(await lookupOrder({ phone: o.phone, ref: 'FK-ZZZZ' }, { ip: `test-${randomUUID()}` }));
+    expect(results[5]).toMatchObject({ found: false, rateLimited: true });
+    // Even the right ref is refused once the phone is locked.
+    expect(await lookupOrder({ phone: o.phone, ref: o.ref }, { ip: `test-${randomUUID()}` })).toMatchObject({ found: false, rateLimited: true });
+  }, SLOW);
+
+  test('customer-triggered verification is rate limited per order', async () => {
+    const o = await placed();
+    for (let k = 0; k < 9; k++) await verifyForCustomer(o.token);
+    const { data } = await db.from('orders').select('payments(verify_count)').eq('public_ref', o.ref).single();
+    expect(data!.payments[0].verify_count).toBeLessThanOrEqual(6);
+    expect(data!.payments[0].verify_count).toBeGreaterThanOrEqual(1);
+  }, 30_000);
 
   test('lookup is rate limited per IP', async () => {
     const ip = `test-${randomUUID()}`;
     const results = [];
-    for (let k = 0; k < 6; k++) results.push(await lookupOrder({ phone: '0803 000 0000', ref: 'FK-ZZZZ' }, { ip }));
+    for (let k = 0; k < 6; k++) results.push(await lookupOrder({ phone: testPhone(98), ref: 'FK-ZZZZ' }, { ip }));
     expect(results[5]).toMatchObject({ found: false, rateLimited: true });
   }, SLOW);
 });

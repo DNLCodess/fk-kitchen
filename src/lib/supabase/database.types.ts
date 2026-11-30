@@ -254,6 +254,20 @@ export type Database = {
         }
         Relationships: []
       }
+      order_access_tokens: {
+        Row: { created_at: string; order_id: string; token_hash: string }
+        Insert: { created_at?: string; order_id: string; token_hash: string }
+        Update: { created_at?: string; order_id?: string; token_hash?: string }
+        Relationships: [
+          {
+            foreignKeyName: "order_access_tokens_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       order_events: {
         Row: {
           actor: string

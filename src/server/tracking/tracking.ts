@@ -1,15 +1,43 @@
 import 'server-only';
 import { normalizeNigerianPhone } from '@/lib/phone';
+import { verifyOrderPayment } from '@/server/payments/verify-order';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import { rateLimit } from '@/server/security/rate-limit';
 import { hashTrackingToken, newTrackingToken } from '@/server/security/tokens';
 import { paymentState, type TrackingView } from './view-model';
 
-/** Internal id for a tracking token, or null. */
+/** Internal id for a tracking token (the original link or one issued by lookup), or null. */
 export async function orderIdForToken(token: string): Promise<string | null> {
-  const { data } = await createAdminClient().from('orders').select('id').eq('tracking_token_hash', hashTrackingToken(token)).maybeSingle();
-  return data?.id ?? null;
+  const db = createAdminClient();
+  const hash = hashTrackingToken(token);
+  const { data } = await db.from('orders').select('id').eq('tracking_token_hash', hash).maybeSingle();
+  if (data) return data.id;
+  const { data: extra } = await db.from('order_access_tokens').select('order_id').eq('token_hash', hash).maybeSingle();
+  return extra?.order_id ?? null;
+}
+
+/**
+ * Verify with Paystack on the customer's behalf (tracking page load, "Check payment",
+ * "I've sent the money"). Limited per order, and skipped if checked in the last 10 seconds.
+ */
+export async function verifyForCustomer(token: string): Promise<void> {
+  const orderId = await orderIdForToken(token);
+  if (!orderId) return;
+  const { data: pay } = await createAdminClient()
+    .from('payments')
+    .select('last_verified_at')
+    .eq('order_id', orderId)
+    .eq('kind', 'order')
+    .maybeSingle();
+  if (pay?.last_verified_at && Date.now() - new Date(pay.last_verified_at).getTime() < 10_000) return;
+  const limit = await rateLimit(`verify:${orderId}`, 6, 60);
+  if (!limit.ok) return;
+  try {
+    await verifyOrderPayment(orderId, 'verify');
+  } catch (e) {
+    console.error('[track] verify failed', e instanceof Error ? e.message : e);
+  }
 }
 
 /** The tracking page's data, looked up by the token's hash (spec FR-34, E39). */
@@ -20,7 +48,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     .select(
       'id, public_ref, status, fulfillment, created_at, paid_at, subtotal_kobo, delivery_fee_kobo, processing_fee_kobo, total_kobo, order_items(name_snapshot, quantity, line_total_kobo), payments(kind, status, authorization_url), order_events(to_status, created_at)',
     )
-    .eq('tracking_token_hash', hashTrackingToken(token))
+    .eq('id', (await orderIdForToken(token)) ?? '00000000-0000-0000-0000-000000000000')
     .maybeSingle();
   if (!o) return null;
   const { data: s } = await db.from('store_settings').select('kitchen_phone').single();
@@ -52,18 +80,21 @@ export type LookupResult = { found: true; token: string } | { found: false; rate
 
 /**
  * Recover a lost link with phone + order ref (spec FR-35, E37). Always a generic "not found".
- * On success a new token is issued; the old (lost) link stops working.
+ * Limited per IP, per phone number and per order ref, so guessing needs neither many IPs nor
+ * many tries to be stopped. A found order gets an extra link; the original keeps working.
  */
 export async function lookupOrder(input: { phone: string; ref: string }, ctx: { ip: string }): Promise<LookupResult> {
-  const limit = await rateLimit(`lookup:${ctx.ip}`, 5, 600);
-  if (!limit.ok) return { found: false, rateLimited: true };
   const phone = normalizeNigerianPhone(input.phone);
   const ref = input.ref.trim().toUpperCase();
+  const keys = [`lookup:ip:${ctx.ip}`, phone ? `lookup:phone:${phone}` : null, /^FK-[A-Z0-9]{4}$/.test(ref) ? `lookup:ref:${ref}` : null];
+  for (const key of keys) {
+    if (key && !(await rateLimit(key, 5, 600)).ok) return { found: false, rateLimited: true };
+  }
   if (!phone || !/^FK-[A-Z0-9]{4}$/.test(ref)) return { found: false };
   const db = createAdminClient();
   const { data: o } = await db.from('orders').select('id').eq('public_ref', ref).eq('customer_phone', phone).maybeSingle();
   if (!o) return { found: false };
   const { token, hash } = newTrackingToken();
-  await db.from('orders').update({ tracking_token_hash: hash }).eq('id', o.id);
+  await db.from('order_access_tokens').insert({ token_hash: hash, order_id: o.id });
   return { found: true, token };
 }
