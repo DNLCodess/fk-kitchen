@@ -6,6 +6,7 @@ test.each([
   [{ ok: false, error: 'PRICE_CHANGED' }, 409],
   [{ ok: false, error: 'QUOTE_EXPIRED' }, 409],
   [{ ok: false, error: 'ITEM_UNAVAILABLE' }, 409],
+  [{ ok: false, error: 'PAYMENT_STARTING' }, 409],
   [{ ok: false, error: 'INVALID_INPUT' }, 422],
   [{ ok: false, error: 'LIMIT_EXCEEDED' }, 422],
   [{ ok: false, error: 'DELIVERY_UNAVAILABLE' }, 422],

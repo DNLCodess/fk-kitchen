@@ -25,13 +25,19 @@ export type CheckoutError =
   | { ok: false; error: 'LIMIT_EXCEEDED'; limit: 'per_item' | 'per_order' }
   | { ok: false; error: 'INVALID_INPUT'; fields: string[] }
   | { ok: false; error: 'RATE_LIMITED'; retryAfterSec: number }
-  | { ok: false; error: 'PAYMENT_PROVIDER_DOWN' };
+  | { ok: false; error: 'PAYMENT_PROVIDER_DOWN' }
+  /** Another tap is still opening Paystack for this order: retry in a moment (same key). */
+  | { ok: false; error: 'PAYMENT_STARTING' };
 
 export type CheckoutSuccess = { ok: true; orderRef: string; trackingToken: string | null; authorizationUrl: string };
 export type CheckoutResult = CheckoutSuccess | CheckoutError;
 export type CheckoutCtx = { ip: string; now?: Date; paystack?: PaystackClient };
 
 type Priced = { ok: true; breakdown: Breakdown; quote: { id: string; expiresAt: Date } | null } | CheckoutError;
+
+/** A start older than this (well past Paystack's 10 s timeout) is treated as failed. */
+const STALE_START_SEC = 20;
+const REPLAY_WAIT_MS = 3000;
 
 const REF_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const paymentReference = (orderRef: string) =>
@@ -87,27 +93,38 @@ export async function previewCheckout(
   return r.ok ? { ok: true, breakdown: r.breakdown } : r;
 }
 
-/** Start Paystack for an order and store the session on its payment. */
+/**
+ * Start Paystack for an order and store the session on its payment. The caller must own the start
+ * (it created the order, or won claim_payment_start). On failure the claim is released so a retry
+ * can take over immediately.
+ */
 async function startPayment(
   paystack: PaystackClient,
   order: { id: string; ref: string; email: string | null; totalKobo: number },
+  payment: { id: string; reference: string },
   token: string,
 ): Promise<string | null> {
   const db = createAdminClient();
-  const { data: pay } = await db.from('payments').select('id, reference').eq('order_id', order.id).eq('kind', 'order').single();
   try {
     const session = await paystack.initialize({
-      reference: pay!.reference,
+      reference: payment.reference,
       amountKobo: order.totalKobo,
       // Paystack requires an email; customers may skip it (receipt then goes nowhere).
       email: order.email ?? `orders+${order.ref.toLowerCase()}@fkkitchen.ng`,
       callbackUrl: `${serverEnv().siteUrl}/track/${token}`,
       metadata: { order_ref: order.ref },
     });
-    await db.from('payments').update({ authorization_url: session.authorizationUrl, access_code: session.accessCode }).eq('id', pay!.id);
+    const { error } = await db
+      .from('payments')
+      .update({ authorization_url: session.authorizationUrl, access_code: session.accessCode })
+      .eq('id', payment.id);
+    if (error) throw new Error(`Could not save the Paystack session: ${error.message}`);
     return session.authorizationUrl;
   } catch (e) {
-    if (e instanceof PaystackUnavailableError || e instanceof PaystackRejectedError) return null;
+    if (e instanceof PaystackUnavailableError || e instanceof PaystackRejectedError) {
+      await db.from('payments').update({ init_started_at: null }).eq('id', payment.id);
+      return null;
+    }
     throw e;
   }
 }
@@ -132,7 +149,7 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
   // A repeat of a Pay that already created an order returns that order (E4), whatever changed since.
   const { data: existing } = await db
     .from('orders')
-    .select('id, public_ref, customer_email, total_kobo, payments(authorization_url, kind)')
+    .select(EXISTING_COLUMNS)
     .eq('idempotency_key', input.idempotencyKey)
     .maybeSingle();
   if (existing) return replay(paystack, existing);
@@ -189,15 +206,17 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
     if (!data.created) {
       const { data: winner } = await db
         .from('orders')
-        .select('id, public_ref, customer_email, total_kobo, payments(authorization_url, kind)')
+        .select(EXISTING_COLUMNS)
         .eq('id', data.order_id)
         .single();
       return replay(paystack, winner!);
     }
 
+    const { data: pay } = await db.from('payments').select('id, reference').eq('order_id', data.order_id).eq('kind', 'order').single();
     const url = await startPayment(
       paystack,
       { id: data.order_id, ref: data.public_ref, email: input.customer.email ?? null, totalKobo: breakdown.totalKobo },
+      pay!,
       token,
     );
     if (!url) return { ok: false, error: 'PAYMENT_PROVIDER_DOWN' };
@@ -206,22 +225,42 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
   throw new Error('Could not allocate a unique order reference');
 }
 
+const EXISTING_COLUMNS = 'id, public_ref, customer_email, total_kobo, payments(id, reference, authorization_url, kind)';
+
 type ExistingOrder = {
   id: string;
   public_ref: string;
   customer_email: string | null;
   total_kobo: number;
-  payments: { authorization_url: string | null; kind: string }[];
+  payments: { id: string; reference: string; authorization_url: string | null; kind: string }[];
 };
 
-/** Return an order created by an earlier tap; restart Paystack if that attempt never reached it. */
+/**
+ * Return an order created by an earlier tap (review C1). Never replaces a link while another tap
+ * is opening Paystack: wait briefly for its URL, else ask the client to retry. Only a failed or
+ * stale start is taken over, with a new tracking token and a new Paystack reference (Paystack
+ * rejects a reused one).
+ */
 async function replay(paystack: PaystackClient, o: ExistingOrder): Promise<CheckoutResult> {
-  const url = o.payments.find((p) => p.kind === 'order')?.authorization_url ?? null;
-  if (url) return { ok: true, orderRef: o.public_ref, trackingToken: null, authorizationUrl: url };
-  // The customer never got the first token; issue a new one so the callback URL works.
+  const db = createAdminClient();
+  const pay = o.payments.find((p) => p.kind === 'order');
+  if (!pay) throw new Error(`Order ${o.public_ref} has no payment`);
+  if (pay.authorization_url) return { ok: true, orderRef: o.public_ref, trackingToken: null, authorizationUrl: pay.authorization_url };
+
+  for (let waited = 0; waited < REPLAY_WAIT_MS; waited += 300) {
+    await new Promise((r) => setTimeout(r, 300));
+    const { data } = await db.from('payments').select('authorization_url').eq('id', pay.id).single();
+    if (data?.authorization_url) return { ok: true, orderRef: o.public_ref, trackingToken: null, authorizationUrl: data.authorization_url };
+  }
+
+  const { data: claimed } = await db.rpc('claim_payment_start', { p_payment_id: pay.id, p_stale_sec: STALE_START_SEC });
+  if (!claimed) return { ok: false, error: 'PAYMENT_STARTING' };
+
   const { token, hash } = newTrackingToken();
-  await createAdminClient().from('orders').update({ tracking_token_hash: hash }).eq('id', o.id);
-  const fresh = await startPayment(paystack, { id: o.id, ref: o.public_ref, email: o.customer_email, totalKobo: Number(o.total_kobo) }, token);
-  if (!fresh) return { ok: false, error: 'PAYMENT_PROVIDER_DOWN' };
-  return { ok: true, orderRef: o.public_ref, trackingToken: token, authorizationUrl: fresh };
+  const reference = paymentReference(o.public_ref);
+  await db.from('orders').update({ tracking_token_hash: hash }).eq('id', o.id);
+  await db.from('payments').update({ reference }).eq('id', pay.id);
+  const url = await startPayment(paystack, { id: o.id, ref: o.public_ref, email: o.customer_email, totalKobo: Number(o.total_kobo) }, { id: pay.id, reference }, token);
+  if (!url) return { ok: false, error: 'PAYMENT_PROVIDER_DOWN' };
+  return { ok: true, orderRef: o.public_ref, trackingToken: token, authorizationUrl: url };
 }

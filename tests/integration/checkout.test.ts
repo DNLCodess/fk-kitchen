@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { computeTotals } from '@/lib/paystack-fee';
 import { checkout } from '@/server/checkout/checkout';
+import { FakePaystackClient } from '@/server/payments/paystack/fake';
+import { getTrackingView } from '@/server/tracking/tracking';
 import { PaystackUnavailableError, type PaystackClient } from '@/server/payments/paystack/types';
 import { adminClient, deleteTestOrders, testPhone } from './clients';
 
@@ -64,15 +66,48 @@ describe('checkout', () => {
     expect(b.trackingToken).toBeNull();
   });
 
-  test('concurrent taps with one idempotencyKey create one order', async () => {
+  test('concurrent taps with one idempotencyKey create one order, one Paystack link, and a working tracking link', async () => {
     const i = input();
     const [a, b] = await Promise.all([checkout(i, ctx()), checkout(i, ctx())]);
     expect(a.ok && b.ok).toBe(true);
     if (!a.ok || !b.ok) return;
     expect(a.orderRef).toBe(b.orderRef);
+    expect(a.authorizationUrl).toBe(b.authorizationUrl);
+    const token = a.trackingToken ?? b.trackingToken;
+    expect(token).not.toBeNull();
+    expect(await getTrackingView(token!)).not.toBeNull();
     const { count } = await db.from('orders').select('*', { count: 'exact', head: true }).eq('idempotency_key', i.idempotencyKey);
     expect(count).toBe(1);
-  });
+  }, 20_000);
+
+  test('a retry while Paystack is still starting never replaces the customer\'s link', async () => {
+    const fake = new FakePaystackClient('http://localhost:3000');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: PaystackClient = { initialize: async (x) => { await gate; return fake.initialize(x); }, verify: (r) => fake.verify(r) };
+    const i = input();
+    const first = checkout(i, ctx({ paystack: slow }));
+    await new Promise((r) => setTimeout(r, 1500)); // the order exists; Paystack has not answered yet
+    const retry = await checkout(i, ctx());
+    expect(retry).toMatchObject({ ok: false, error: 'PAYMENT_STARTING' });
+    release();
+    const a = await first;
+    expect(a.ok).toBe(true);
+    if (a.ok) expect(await getTrackingView(a.trackingToken!)).not.toBeNull();
+  }, 30_000);
+
+  test('after a failed start, a retry gets a new Paystack reference and a working link', async () => {
+    const down: PaystackClient = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); } };
+    const i = input();
+    expect(await checkout(i, ctx({ paystack: down }))).toMatchObject({ ok: false, error: 'PAYMENT_PROVIDER_DOWN' });
+    const { data: before } = await db.from('orders').select('payments(reference)').eq('idempotency_key', i.idempotencyKey).single();
+    const r = await checkout(i, ctx());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(await getTrackingView(r.trackingToken!)).not.toBeNull();
+    const { data: after } = await db.from('orders').select('payments(reference)').eq('idempotency_key', i.idempotencyKey).single();
+    expect(after!.payments[0].reference).not.toBe(before!.payments[0].reference);
+  }, 20_000);
 
   test('a replay after a price change still returns the original order', async () => {
     const i = input();
@@ -128,15 +163,6 @@ describe('checkout', () => {
     expect(r).toEqual({ ok: false, error: 'PAYMENT_PROVIDER_DOWN' });
     const { data } = await db.from('orders').select('status').eq('idempotency_key', i.idempotencyKey).single();
     expect(data!.status).toBe('pending_payment');
-  });
-
-  test('retrying after Paystack was down re-initialises with a fresh tracking token', async () => {
-    const down: PaystackClient = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); } };
-    const i = input();
-    await checkout(i, ctx({ paystack: down }));
-    const r = await checkout(i, ctx());
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.trackingToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
   test('the same phone is rate limited after 5 checkouts a minute', async () => {

@@ -128,18 +128,26 @@ export function CheckoutFlow({
     setBusy(true);
     try {
       const signature = JSON.stringify({ items, fulfillment, d: details.phone });
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          idempotencyKey: attemptKey(signature),
-          items,
-          customer: { name: details.name, phone: details.phone, email: details.email || undefined },
-          fulfillment,
-          expectedTotalKobo: expected.totalKobo,
-        }),
-      });
-      const r = (await res.json()) as CheckoutResult;
+      const send = async () => {
+        const res = await fetch('/api/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            idempotencyKey: attemptKey(signature),
+            items,
+            customer: { name: details.name, phone: details.phone, email: details.email || undefined },
+            fulfillment,
+            expectedTotalKobo: expected.totalKobo,
+          }),
+        });
+        return (await res.json()) as CheckoutResult;
+      };
+      let r = await send();
+      // An earlier tap is still opening Paystack for this order: wait and ask again (same key).
+      for (let tries = 0; !r.ok && r.error === 'PAYMENT_STARTING' && tries < 5; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        r = await send();
+      }
       if (r.ok) {
         // Remember the order on the device first: the browser may be killed in the bank app (FR-14a).
         if (r.trackingToken) savePending({ ref: r.orderRef, token: r.trackingToken, authorizationUrl: r.authorizationUrl, at: Date.now() });
@@ -301,6 +309,7 @@ function ErrorView({ error, wa, onBack }: { error: CheckoutError; wa: string; on
     INVALID_INPUT: { title: 'Something needs fixing', body: 'Check your details and try again.' },
     RATE_LIMITED: { title: 'Too many tries', body: 'Please wait a minute and try again. Nothing was charged.' },
     PAYMENT_PROVIDER_DOWN: { title: "We couldn't reach Paystack", body: "Nothing was charged. Try again in a moment, or message us to order on WhatsApp." },
+    PAYMENT_STARTING: { title: 'Still opening Paystack', body: 'Your order is saved. Try again in a few seconds; you will not be charged twice.' },
   };
   const c = copy[error.error];
   return (

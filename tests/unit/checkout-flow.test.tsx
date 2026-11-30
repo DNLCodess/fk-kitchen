@@ -113,4 +113,18 @@ describe('CheckoutFlow', () => {
     expect(await screen.findByLabelText('Full name')).toBeTruthy();
     expect(readPending()).toBeNull();
   });
+
+  test('while Paystack is still starting from an earlier tap, it retries with the same key', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, error: 'PAYMENT_STARTING' }), { status: 409 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, orderRef: 'FK-4M8D', trackingToken: null, authorizationUrl: 'https://checkout.paystack.com/abc' })));
+    vi.stubGlobal('fetch', fetchMock);
+    const onRedirect = vi.fn();
+    ui(['pickup'], onRedirect);
+    fireEvent.click(await toReview());
+    await waitFor(() => expect(onRedirect).toHaveBeenCalledWith('https://checkout.paystack.com/abc', expect.anything()), { timeout: 5000 });
+    const keys = fetchMock.mock.calls.map((c) => JSON.parse((c as [string, RequestInit])[1].body as string).idempotencyKey);
+    expect(keys[0]).toBe(keys[1]);
+  }, 10_000);
 });
