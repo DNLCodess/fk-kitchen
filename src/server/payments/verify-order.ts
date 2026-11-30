@@ -18,10 +18,11 @@ export async function verifyOrderPayment(
     .eq('kind', 'order')
     .single();
   if (!pay) return 'unknown_reference';
+  // Count a check only once Paystack has actually answered (review I2): an outage is not a check.
+  const tx = await paystack.verify(pay.reference);
   await db
     .from('payments')
     .update({ last_verified_at: new Date().toISOString(), verify_count: pay.verify_count + 1 })
     .eq('id', pay.id);
-  const tx = await paystack.verify(pay.reference);
   return (await applyVerification(tx, via, db)).outcome;
 }

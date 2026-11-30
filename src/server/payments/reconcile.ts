@@ -80,7 +80,7 @@ export async function expireOrders(now = new Date(), opts: { batch?: number } = 
   for (let page = 0; page < MAX_PAGES; page++) {
     let q = db
       .from('orders')
-      .select('id, version, fulfillment, created_at, payments(kind, status)')
+      .select('id, version, fulfillment, created_at, expires_at, payments(kind, status, last_verified_at)')
       .eq('status', 'pending_payment')
       .eq('env', serverEnv().appEnv)
       .lte('expires_at', now.toISOString());
@@ -91,9 +91,13 @@ export async function expireOrders(now = new Date(), opts: { batch?: number } = 
     if (!orders?.length) break;
 
     for (const o of orders) {
-      const pending = o.payments.some((p) => p.kind === 'order' && p.status === 'pending');
+      const pay = o.payments.find((p) => p.kind === 'order');
+      const pending = pay?.status === 'pending';
       const graceOver = now.getTime() - new Date(o.created_at).getTime() >= PENDING_GRACE_MIN * MIN;
-      if (pending && !graceOver) continue;
+      // Expire only on Paystack's word after expiry (review I2): if it hasn't answered since
+      // expires_at (outage, or the check hasn't run yet), wait — unless the grace has run out.
+      const answeredSinceExpiry = !!pay?.last_verified_at && new Date(pay.last_verified_at) >= new Date(o.expires_at);
+      if (!graceOver && (pending || !answeredSinceExpiry)) continue;
       try {
         await transitionOrder(db, {
           orderId: o.id,
