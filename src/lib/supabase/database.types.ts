@@ -669,6 +669,13 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_jobs: {
+        Args: { p_limit: number; p_lock_sec: number; p_types?: string[] }
+        Returns: Database["public"]["Tables"]["jobs"]["Row"][]
+      }
+      complete_job: { Args: { p_id: number }; Returns: undefined }
+      fail_job: { Args: { p_error: string; p_id: number; p_retry_at: string | null }; Returns: undefined }
+      schedule_job_runner: { Args: { p_secret: string; p_url: string }; Returns: undefined }
       create_order: {
         Args: { p_items: Json; p_order: Json; p_payment: Json }
         Returns: { authorization_url: string | null; created: boolean; order_id: string; public_ref: string }[]

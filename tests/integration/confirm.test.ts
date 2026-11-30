@@ -8,7 +8,6 @@ import { adminClient, deleteTestOrders, testPhone } from './clients';
 
 afterAll(deleteTestOrders);
 const db = adminClient();
-const OPEN = new Date();
 let item: { id: string; price: number };
 let n = 40;
 
