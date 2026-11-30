@@ -13,7 +13,12 @@ export async function orderIdForToken(token: string): Promise<string | null> {
   const hash = hashTrackingToken(token);
   const { data } = await db.from('orders').select('id').eq('tracking_token_hash', hash).maybeSingle();
   if (data) return data.id;
-  const { data: extra } = await db.from('order_access_tokens').select('order_id').eq('token_hash', hash).maybeSingle();
+  const { data: extra } = await db
+    .from('order_access_tokens')
+    .select('order_id')
+    .eq('token_hash', hash)
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle();
   return extra?.order_id ?? null;
 }
 
@@ -76,6 +81,9 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
   };
 }
 
+/** Lookup links per order kept alive (each also expires after 7 days). */
+const MAX_LOOKUP_LINKS = 3;
+
 export type LookupResult = { found: true; token: string } | { found: false; rateLimited?: boolean };
 
 /**
@@ -96,5 +104,13 @@ export async function lookupOrder(input: { phone: string; ref: string }, ctx: { 
   if (!o) return { found: false };
   const { token, hash } = newTrackingToken();
   await db.from('order_access_tokens').insert({ token_hash: hash, order_id: o.id });
+  // Keep only the newest few lookup links per order; older ones stop working.
+  const { data: live } = await db
+    .from('order_access_tokens')
+    .select('token_hash')
+    .eq('order_id', o.id)
+    .order('created_at', { ascending: false });
+  const stale = (live ?? []).slice(MAX_LOOKUP_LINKS).map((t) => t.token_hash);
+  if (stale.length) await db.from('order_access_tokens').delete().in('token_hash', stale);
   return { found: true, token };
 }

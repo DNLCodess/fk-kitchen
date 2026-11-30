@@ -88,4 +88,26 @@ describe('tracking', () => {
     for (let k = 0; k < 6; k++) results.push(await lookupOrder({ phone: testPhone(98), ref: 'FK-ZZZZ' }, { ip }));
     expect(results[5]).toMatchObject({ found: false, rateLimited: true });
   }, SLOW);
+
+  test('lookup links expire', async () => {
+    const o = await placed();
+    const r = await lookupOrder({ phone: o.phone, ref: o.ref }, { ip: `test-${randomUUID()}` });
+    if (!r.found) throw new Error('not found');
+    const { hashTrackingToken } = await import('@/server/security/tokens');
+    await db.from('order_access_tokens').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('token_hash', hashTrackingToken(r.token));
+    expect(await getTrackingView(r.token)).toBeNull();
+    expect((await getTrackingView(o.token))!.ref).toBe(o.ref);
+  }, SLOW);
+
+  test('an order keeps at most its 3 newest lookup links', async () => {
+    const o = await placed();
+    const tokens: string[] = [];
+    for (let k = 0; k < 4; k++) {
+      const r = await lookupOrder({ phone: o.phone, ref: o.ref }, { ip: `test-${randomUUID()}` });
+      if (r.found) tokens.push(r.token);
+    }
+    expect(tokens).toHaveLength(4);
+    expect(await getTrackingView(tokens[0])).toBeNull();
+    for (const t of tokens.slice(1)) expect((await getTrackingView(t))!.ref).toBe(o.ref);
+  }, 30_000);
 });
