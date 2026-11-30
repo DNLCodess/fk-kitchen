@@ -10,6 +10,13 @@ import { checkPaymentAction } from '@/app/(public)/track/actions';
 
 const POLL_MS = 10_000;
 const POLL_FOR_MS = 10 * 60_000;
+/** Right after returning from Paystack the payment may not show yet: keep checking briefly. */
+const RETURN_POLL_FOR_MS = 2 * 60_000;
+
+const elapsed = (since: string, now: number) => {
+  const s = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 const STEPS: Record<'pickup' | 'delivery', { status: OrderStatus; label: string }[]> = {
   pickup: [
@@ -30,7 +37,10 @@ const ORDER: OrderStatus[] = ['paid', 'preparing', 'ready', 'out_for_delivery', 
 function headline(v: TrackingView): { title: string; body: string } {
   switch (v.paymentState) {
     case 'awaiting':
-      return { title: 'Finish paying to place your order', body: 'Your order is saved. Nothing has been charged yet.' };
+      return {
+        title: 'Waiting for your payment',
+        body: "If you've already paid, it can take a moment to show here. Otherwise, finish paying to place your order.",
+      };
     case 'pending_bank':
       return {
         title: 'Waiting for your bank to confirm',
@@ -62,15 +72,37 @@ export function TrackStatus({
   const [polling, setPolling] = useState(false);
   const [checking, setChecking] = useState(false);
   const started = useRef(0);
+  const pollFor = useRef(POLL_FOR_MS);
+  const [now, setNow] = useState(() => Date.now());
+
+  // The waiting timer for slow transfers (spec E53).
+  useEffect(() => {
+    if (view.paymentState !== 'pending_bank') return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [view.paymentState]);
+
+  // Just back from Paystack and not confirmed yet: check quietly for a couple of minutes (review I5).
+  useEffect(() => {
+    if (initial.paymentState !== 'awaiting') return;
+    started.current = Date.now();
+    pollFor.current = RETURN_POLL_FOR_MS;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- start polling once on arrival
+    setPolling(true);
+  }, [initial.paymentState]);
   const h = headline(view);
   const wa = whatsappLink(view.kitchenPhone, `Hello FK Kitchen, about order ${view.ref}.`);
 
   useEffect(() => {
     if (!polling || view.paymentState === 'paid') return;
     const id = setInterval(async () => {
-      if (Date.now() - started.current > POLL_FOR_MS) return setPolling(false);
-      const next = await check(token);
-      if (next) setView(next);
+      if (Date.now() - started.current > pollFor.current) return setPolling(false);
+      try {
+        const next = await check(token);
+        if (next) setView(next);
+      } catch {
+        // keep polling; a transient failure is not the customer's problem
+      }
     }, POLL_MS);
     return () => clearInterval(id);
   }, [polling, view.paymentState, check, token]);
@@ -78,10 +110,16 @@ export function TrackStatus({
   const sentMoney = async () => {
     setChecking(true);
     started.current = Date.now();
-    const next = await check(token);
-    if (next) setView(next);
-    setChecking(false);
-    setPolling(true);
+    pollFor.current = POLL_FOR_MS;
+    try {
+      const next = await check(token);
+      if (next) setView(next);
+    } catch {
+      // polling below keeps trying
+    } finally {
+      setChecking(false);
+      setPolling(true);
+    }
   };
 
   const steps = STEPS[view.fulfillment];
@@ -95,10 +133,22 @@ export function TrackStatus({
         <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{h.body}</p>
       </div>
 
-      {view.paymentState === 'awaiting' && view.authorizationUrl && (
-        <a href={view.authorizationUrl} className="flex h-12 items-center justify-center rounded-xl bg-forest px-5 text-[15px] font-semibold whitespace-nowrap text-white">
-          Resume payment
-        </a>
+      {view.paymentState === 'awaiting' && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={sentMoney}
+            disabled={checking}
+            className="h-12 flex-[1_1_150px] rounded-xl border-[1.5px] border-forest px-5 text-[15px] font-semibold whitespace-nowrap text-forest disabled:opacity-70"
+          >
+            Check payment
+          </button>
+          {view.authorizationUrl && (
+            <a href={view.authorizationUrl} className="flex h-12 flex-[1_1_150px] items-center justify-center rounded-xl bg-forest px-5 text-[15px] font-semibold whitespace-nowrap text-white">
+              Resume payment
+            </a>
+          )}
+        </div>
       )}
 
       {view.paymentState === 'pending_bank' && (
@@ -111,6 +161,9 @@ export function TrackStatus({
           >
             I&apos;ve sent the money
           </button>
+          <p className="text-[13.5px] text-[var(--warn-text)]">
+            <span role="timer" aria-live="off" className="font-semibold tabular-nums">{elapsed(view.createdAt, now)}</span> since you ordered
+          </p>
           <p role="status" className="text-[13.5px] text-[var(--warn-text)]">
             {checking ? 'Checking with Paystack…' : polling ? 'Still waiting. We check every 10 seconds, no need to pay again.' : 'Tap after your bank shows the debit.'}
           </p>

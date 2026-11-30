@@ -279,10 +279,11 @@ function PayButton({ total, busy, onPay }: { total: number; busy: boolean; onPay
     <button
       type="button"
       onClick={onPay}
+      disabled={busy}
       aria-busy={busy}
-      className="h-12 w-full rounded-xl bg-forest text-[15px] font-semibold whitespace-nowrap text-white aria-busy:opacity-70"
+      className="h-12 w-full rounded-xl bg-forest text-[15px] font-semibold whitespace-nowrap text-white disabled:opacity-70"
     >
-      {`Pay ${formatNaira(total)}`}
+      {busy ? 'Opening Paystack…' : `Pay ${formatNaira(total)}`}
     </button>
   );
 }

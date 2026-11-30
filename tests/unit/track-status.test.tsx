@@ -15,6 +15,13 @@ const view = (over: Partial<TrackingView> = {}): TrackingView => ({
 afterEach(cleanup);
 
 describe('TrackStatus', () => {
+  test('awaiting payment offers Check payment and honest copy for someone who may have just paid', () => {
+    render(<TrackStatus token="t" initial={view()} check={async () => view()} />);
+    expect(screen.getByRole('button', { name: 'Check payment' })).toBeTruthy();
+    expect(screen.getByText(/If you've already paid/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing has been charged yet/)).toBeNull();
+  });
+
   test('awaiting payment offers Resume payment, not the transfer button', () => {
     render(<TrackStatus token="t" initial={view()} />);
     expect(screen.getByRole('link', { name: 'Resume payment' }).getAttribute('href')).toBe('https://checkout.paystack.com/x');
@@ -24,6 +31,7 @@ describe('TrackStatus', () => {
     render(<TrackStatus token="t" initial={view({ paymentState: 'pending_bank' })} />);
     expect(screen.getByRole('button', { name: "I've sent the money" })).toBeTruthy();
     expect(screen.getByText(/Waiting for your bank to confirm/)).toBeTruthy();
+    expect(screen.getByRole('timer').textContent).toMatch(/^\d+:\d\d$/);
   });
   test('paid shows the receipt total and no payment buttons', () => {
     render(<TrackStatus token="t" initial={view({ status: 'paid', paymentState: 'paid' })} />);

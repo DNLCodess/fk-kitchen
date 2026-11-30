@@ -68,6 +68,8 @@ describe('CheckoutFlow', () => {
     fireEvent.click(pay);
     fireEvent.click(pay);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const opening = await screen.findByRole('button', { name: 'Opening Paystack…' });
+    expect((opening as HTMLButtonElement).disabled).toBe(true);
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body).toMatchObject({ expectedTotalKobo: 182843, fulfillment: 'pickup', items: [{ id: ef.id, qty: 2 }] });
     await act(async () => resolve(new Response(JSON.stringify({ ok: false, error: 'RATE_LIMITED', retryAfterSec: 30 }), { status: 429 })));
