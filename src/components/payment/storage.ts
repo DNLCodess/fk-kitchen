@@ -56,3 +56,11 @@ export function clearPending(): void {
     document.cookie = `${KEY}=; max-age=0; path=/; SameSite=Lax`;
   } catch {}
 }
+
+/** The checkout's saved attempt key (sessionStorage). Forget it once its order is settled. */
+export const CHECKOUT_ATTEMPT_KEY = 'fk-checkout-attempt';
+export function clearCheckoutAttempt(): void {
+  try {
+    sessionStorage.removeItem(CHECKOUT_ATTEMPT_KEY);
+  } catch {}
+}

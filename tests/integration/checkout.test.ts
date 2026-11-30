@@ -109,6 +109,22 @@ describe('checkout', () => {
     expect(after!.payments[0].reference).not.toBe(before!.payments[0].reference);
   }, 20_000);
 
+  test('a key whose order has expired is not replayed: the client must start a fresh attempt', async () => {
+    const i = input();
+    const a = await checkout(i, ctx());
+    expect(a.ok).toBe(true);
+    await db.from('orders').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('idempotency_key', i.idempotencyKey);
+    expect(await checkout(i, ctx())).toEqual({ ok: false, error: 'ATTEMPT_STALE' });
+  });
+
+  test('a key whose order is already paid is not replayed', async () => {
+    const i = input();
+    await checkout(i, ctx());
+    const { data: o } = await db.from('orders').select('id').eq('idempotency_key', i.idempotencyKey).single();
+    await db.rpc('transition_order', { p_order_id: o!.id, p_from: 'pending_payment', p_to: 'paid', p_expected_version: 0, p_actor: 'test' });
+    expect(await checkout(i, ctx())).toEqual({ ok: false, error: 'ATTEMPT_STALE' });
+  });
+
   test('a replay after a price change still returns the original order', async () => {
     const i = input();
     const a = await checkout(i, ctx());

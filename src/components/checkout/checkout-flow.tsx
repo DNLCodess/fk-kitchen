@@ -8,7 +8,7 @@ import { formatNaira } from '@/lib/money';
 import { normalizeNigerianPhone, whatsappLink } from '@/lib/phone';
 import type { MenuItem } from '@/server/catalog/types';
 import type { Breakdown, CheckoutError, CheckoutResult } from '@/server/checkout/checkout';
-import { clearPending, readPending, savePending, type PendingPayment } from '@/components/payment/storage';
+import { CHECKOUT_ATTEMPT_KEY, clearCheckoutAttempt, clearPending, readPending, savePending, type PendingPayment } from '@/components/payment/storage';
 import { BreakdownTable } from './breakdown';
 
 export type PreviewFn = (input: { items: { id: string; qty: number }[]; fulfillment: 'pickup' | 'delivery' }) => Promise<{ ok: true; breakdown: Breakdown } | CheckoutError>;
@@ -20,7 +20,7 @@ type Step =
   | { kind: 'price_changed'; from: Breakdown; to: Breakdown }
   | { kind: 'error'; error: CheckoutError };
 
-const ATTEMPT_KEY = 'fk-checkout-attempt';
+const ATTEMPT_KEY = CHECKOUT_ATTEMPT_KEY;
 
 /** One idempotency key per checkout attempt, reused for retries and double taps (spec E4). */
 function attemptKey(signature: string): string {
@@ -98,6 +98,7 @@ export function CheckoutFlow({
             type="button"
             onClick={() => {
               clearPending();
+              clearCheckoutAttempt();
               setInProgress(null);
             }}
             className="h-12 flex-[1_1_150px] rounded-xl border-[1.5px] border-forest px-4 text-[15px] font-semibold whitespace-nowrap text-forest"
@@ -146,6 +147,11 @@ export function CheckoutFlow({
       // An earlier tap is still opening Paystack for this order: wait and ask again (same key).
       for (let tries = 0; !r.ok && r.error === 'PAYMENT_STARTING' && tries < 5; tries++) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
+        r = await send();
+      }
+      // The saved key belongs to a paid or expired order: forget it and pay as a new attempt.
+      if (!r.ok && r.error === 'ATTEMPT_STALE') {
+        clearCheckoutAttempt();
         r = await send();
       }
       if (r.ok) {
@@ -309,6 +315,7 @@ function ErrorView({ error, wa, onBack }: { error: CheckoutError; wa: string; on
     INVALID_INPUT: { title: 'Something needs fixing', body: 'Check your details and try again.' },
     RATE_LIMITED: { title: 'Too many tries', body: 'Please wait a minute and try again. Nothing was charged.' },
     PAYMENT_PROVIDER_DOWN: { title: "We couldn't reach Paystack", body: "Nothing was charged. Try again in a moment, or message us to order on WhatsApp." },
+    ATTEMPT_STALE: { title: 'Please try again', body: 'That checkout had already finished. Nothing was charged for this attempt.' },
     PAYMENT_STARTING: { title: 'Still opening Paystack', body: 'Your order is saved. Try again in a few seconds; you will not be charged twice.' },
   };
   const c = copy[error.error];

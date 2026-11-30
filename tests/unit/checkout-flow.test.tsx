@@ -127,4 +127,26 @@ describe('CheckoutFlow', () => {
     const keys = fetchMock.mock.calls.map((c) => JSON.parse((c as [string, RequestInit])[1].body as string).idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
   }, 10_000);
+
+  test('a stale attempt key is replaced and Pay is retried once with a new key', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, error: 'ATTEMPT_STALE' }), { status: 409 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, orderRef: 'FK-NEW1', trackingToken: 'n'.repeat(43), authorizationUrl: 'https://checkout.paystack.com/new' })));
+    vi.stubGlobal('fetch', fetchMock);
+    const onRedirect = vi.fn();
+    ui(['pickup'], onRedirect);
+    fireEvent.click(await toReview());
+    await waitFor(() => expect(onRedirect).toHaveBeenCalledWith('https://checkout.paystack.com/new', expect.anything()));
+    const keys = fetchMock.mock.calls.map((c) => JSON.parse((c as [string, RequestInit])[1].body as string).idempotencyKey);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  test('"Start a new order" also forgets the saved attempt key', async () => {
+    sessionStorage.setItem('fk-checkout-attempt', JSON.stringify({ key: 'old', sig: 'x' }));
+    savePending({ ref: 'FK-9H2P', token: 'p'.repeat(43), authorizationUrl: 'x', at: Date.now() });
+    ui();
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a new order' }));
+    expect(sessionStorage.getItem('fk-checkout-attempt')).toBeNull();
+  });
 });

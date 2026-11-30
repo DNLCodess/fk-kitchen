@@ -27,7 +27,9 @@ export type CheckoutError =
   | { ok: false; error: 'RATE_LIMITED'; retryAfterSec: number }
   | { ok: false; error: 'PAYMENT_PROVIDER_DOWN' }
   /** Another tap is still opening Paystack for this order: retry in a moment (same key). */
-  | { ok: false; error: 'PAYMENT_STARTING' };
+  | { ok: false; error: 'PAYMENT_STARTING' }
+  /** The key belongs to an order that is paid or expired: start a new attempt with a new key. */
+  | { ok: false; error: 'ATTEMPT_STALE' };
 
 export type CheckoutSuccess = { ok: true; orderRef: string; trackingToken: string | null; authorizationUrl: string };
 export type CheckoutResult = CheckoutSuccess | CheckoutError;
@@ -152,7 +154,7 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
     .select(EXISTING_COLUMNS)
     .eq('idempotency_key', input.idempotencyKey)
     .maybeSingle();
-  if (existing) return replay(paystack, existing);
+  if (existing) return replay(paystack, existing, now);
 
   const phoneLimit = await rateLimit(`checkout:phone:${phone}`, 5, 60);
   if (!phoneLimit.ok) return { ok: false, error: 'RATE_LIMITED', retryAfterSec: phoneLimit.retryAfterSec };
@@ -209,7 +211,7 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
         .select(EXISTING_COLUMNS)
         .eq('id', data.order_id)
         .single();
-      return replay(paystack, winner!);
+      return replay(paystack, winner!, now);
     }
 
     const { data: pay } = await db.from('payments').select('id, reference').eq('order_id', data.order_id).eq('kind', 'order').single();
@@ -225,11 +227,13 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
   throw new Error('Could not allocate a unique order reference');
 }
 
-const EXISTING_COLUMNS = 'id, public_ref, customer_email, total_kobo, payments(id, reference, authorization_url, kind)';
+const EXISTING_COLUMNS = 'id, public_ref, status, expires_at, customer_email, total_kobo, payments(id, reference, authorization_url, kind)';
 
 type ExistingOrder = {
   id: string;
   public_ref: string;
+  status: string;
+  expires_at: string;
   customer_email: string | null;
   total_kobo: number;
   payments: { id: string; reference: string; authorization_url: string | null; kind: string }[];
@@ -241,7 +245,9 @@ type ExistingOrder = {
  * stale start is taken over, with a new tracking token and a new Paystack reference (Paystack
  * rejects a reused one).
  */
-async function replay(paystack: PaystackClient, o: ExistingOrder): Promise<CheckoutResult> {
+async function replay(paystack: PaystackClient, o: ExistingOrder, now: Date): Promise<CheckoutResult> {
+  // Only a still-payable order is replayed (review I1); anything else needs a fresh attempt.
+  if (o.status !== 'pending_payment' || new Date(o.expires_at) <= now) return { ok: false, error: 'ATTEMPT_STALE' };
   const db = createAdminClient();
   const pay = o.payments.find((p) => p.kind === 'order');
   if (!pay) throw new Error(`Order ${o.public_ref} has no payment`);

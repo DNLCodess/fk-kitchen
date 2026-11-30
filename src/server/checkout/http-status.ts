@@ -8,6 +8,7 @@ export function checkoutHttpStatus(r: Pick<CheckoutResult, 'ok'> & { error?: str
     case 'QUOTE_EXPIRED':
     case 'ITEM_UNAVAILABLE':
     case 'PAYMENT_STARTING':
+    case 'ATTEMPT_STALE':
       return 409;
     case 'STORE_CLOSED':
       return 423;

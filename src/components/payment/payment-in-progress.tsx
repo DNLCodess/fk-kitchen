@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { checkPaymentAction, pendingStatusAction } from '@/app/(public)/track/actions';
 import { useCartMaybe } from '@/components/cart/cart-provider';
 import type { TrackingView } from '@/server/tracking/view-model';
-import { clearPending, readPending, type PendingPayment } from './storage';
+import { clearCheckoutAttempt, clearPending, readPending, type PendingPayment } from './storage';
 
 type Status = (token: string) => Promise<TrackingView | null>;
 type Shown = { kind: 'paying'; pending: PendingPayment; view: TrackingView } | { kind: 'paid'; pending: PendingPayment } | null;
@@ -27,9 +27,11 @@ export function PaymentInProgressBanner({ status = pendingStatusAction, check = 
   const apply = (pending: PendingPayment, view: TrackingView | null) => {
     if (!view || view.paymentState === 'expired' || view.paymentState === 'failed') {
       clearPending();
+      clearCheckoutAttempt();
       setShown(null);
     } else if (view.paymentState === 'paid') {
       clearPending();
+      clearCheckoutAttempt();
       clearCart?.();
       setShown({ kind: 'paid', pending });
     } else {
