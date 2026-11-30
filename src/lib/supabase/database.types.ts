@@ -434,7 +434,11 @@ export type Database = {
       }
       payments: {
         Row: {
+          access_code: string | null
           amount_kobo: number
+          authorization_url: string | null
+          last_verified_at: string | null
+          verify_count: number
           channel: string | null
           created_at: string
           fee_kobo: number | null
@@ -449,7 +453,11 @@ export type Database = {
           verified_via: string | null
         }
         Insert: {
+          access_code?: string | null
           amount_kobo: number
+          authorization_url?: string | null
+          last_verified_at?: string | null
+          verify_count?: number
           channel?: string | null
           created_at?: string
           fee_kobo?: number | null
@@ -464,7 +472,11 @@ export type Database = {
           verified_via?: string | null
         }
         Update: {
+          access_code?: string | null
           amount_kobo?: number
+          authorization_url?: string | null
+          last_verified_at?: string | null
+          verify_count?: number
           channel?: string | null
           created_at?: string
           fee_kobo?: number | null
@@ -657,6 +669,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_order: {
+        Args: { p_items: Json; p_order: Json; p_payment: Json }
+        Returns: { authorization_url: string | null; created: boolean; order_id: string; public_ref: string }[]
+      }
       hit_rate_limit: {
         Args: { p_key: string; p_limit: number; p_window_sec: number }
         Returns: { allowed: boolean; retry_after_sec: number }[]

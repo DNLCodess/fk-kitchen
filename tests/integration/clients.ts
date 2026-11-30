@@ -18,7 +18,9 @@ export const TEST_PHONE = '+2348000000000';
 
 /** Remove every order created by these tests (cascades to items, events, payments, refunds). */
 export async function deleteTestOrders() {
-  await adminClient().from('orders').delete().like('public_ref', `${TEST_REF_PREFIX}%`);
+  const db = adminClient();
+  await db.from('orders').delete().like('public_ref', `${TEST_REF_PREFIX}%`);
+  await db.from('orders').delete().eq('customer_phone', TEST_PHONE);
 }
 
 let n = 0;
