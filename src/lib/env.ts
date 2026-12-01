@@ -8,6 +8,8 @@ export type ServerEnv = {
   paystackSecretKey: string | null;
   jobsSecret: string;
   siteUrl: string;
+  /** Paystack needs an email; customers may skip it. Their receipts go to this inbox, plus-addressed. */
+  receiptFallbackEmail: string;
 };
 
 const schema = z.object({
@@ -17,6 +19,7 @@ const schema = z.object({
   PAYSTACK_SECRET_KEY: z.string().optional(),
   JOBS_SECRET: z.string().min(32, 'JOBS_SECRET must be at least 32 characters'),
   SITE_URL: z.string().url().optional(),
+  RECEIPT_FALLBACK_EMAIL: z.email().optional(),
 });
 
 /** Pure: validates raw env values (spec NFR-S4, E21). Throws with a readable message. */
@@ -35,6 +38,7 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
   if (key?.startsWith('sk_live_') && !prod) throw new Error('A live Paystack key is not allowed outside production');
   if (key?.startsWith('sk_test_') && prod) throw new Error('A test Paystack key is not allowed in production');
   if (prod && !e.SITE_URL) throw new Error('SITE_URL is required in production');
+  if (prod && !e.RECEIPT_FALLBACK_EMAIL) throw new Error('RECEIPT_FALLBACK_EMAIL (an inbox the kitchen owns) is required in production');
   return {
     appEnv: e.APP_ENV,
     supabaseUrl: e.NEXT_PUBLIC_SUPABASE_URL,
@@ -42,6 +46,7 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
     paystackSecretKey: key,
     jobsSecret: e.JOBS_SECRET,
     siteUrl: (e.SITE_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
+    receiptFallbackEmail: e.RECEIPT_FALLBACK_EMAIL ?? 'orders@example.com',
   };
 }
 

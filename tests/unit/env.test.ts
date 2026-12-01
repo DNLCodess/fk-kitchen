@@ -27,7 +27,7 @@ describe('parseServerEnv', () => {
   });
   test('SITE_URL defaults locally and is required in production', () => {
     expect(parseServerEnv({ ...base, APP_ENV: 'local' }).siteUrl).toBe('http://localhost:3000');
-    expect(() => parseServerEnv({ ...base, APP_ENV: 'production', PAYSTACK_SECRET_KEY: 'sk_live_x' })).toThrow(/SITE_URL/);
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'production', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'k@gmail.com' })).toThrow(/SITE_URL/);
   });
   test('requires APP_ENV explicitly (no silent default)', () => {
     expect(() => parseServerEnv({ ...base })).toThrow(/APP_ENV/);
@@ -36,8 +36,13 @@ describe('parseServerEnv', () => {
     expect(() => parseServerEnv({ ...base, APP_ENV: 'preview' })).toThrow(/PAYSTACK_SECRET_KEY/);
     expect(parseServerEnv({ ...base, APP_ENV: 'preview', PAYSTACK_SECRET_KEY: 'sk_test_x' }).paystackSecretKey).toBe('sk_test_x');
   });
+  test('requires a receipt fallback email in production, defaults to an undeliverable one locally', () => {
+    expect(() => parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng', PAYSTACK_SECRET_KEY: 'sk_live_x' })).toThrow(/RECEIPT_FALLBACK_EMAIL/);
+    expect(parseServerEnv({ ...base, APP_ENV: 'local' }).receiptFallbackEmail).toBe('orders@example.com');
+  });
+
   test('accepts a valid production configuration', () => {
-    const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x' });
+    const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'kitchen@gmail.com' });
     expect(env).toMatchObject({ appEnv: 'production', paystackSecretKey: 'sk_live_x', siteUrl: 'https://fk.ng' });
   });
 });

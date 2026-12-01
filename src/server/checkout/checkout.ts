@@ -12,6 +12,7 @@ import { PaystackRejectedError, PaystackUnavailableError, type PaystackClient } 
 import { rateLimit } from '@/server/security/rate-limit';
 import { newOrderRef, newTrackingToken } from '@/server/security/tokens';
 import { getStoreState } from '@/server/store/hours';
+import { receiptEmail } from './receipt-email';
 import { CheckoutInput } from './schema';
 
 export type Breakdown = Totals & { lines: PricedLine[] };
@@ -111,8 +112,7 @@ async function startPayment(
     const session = await paystack.initialize({
       reference: payment.reference,
       amountKobo: order.totalKobo,
-      // Paystack requires an email; customers may skip it (receipt then goes nowhere).
-      email: order.email ?? `orders+${order.ref.toLowerCase()}@fkkitchen.ng`,
+      email: receiptEmail(order.email, order.ref, serverEnv().receiptFallbackEmail),
       callbackUrl: `${serverEnv().siteUrl}/track/${token}`,
       metadata: { order_ref: order.ref },
     });
