@@ -33,4 +33,11 @@ describe('menu admin', () => {
   test('a price of 0 is rejected', async () => {
     expect(await upsertMenuItem({ name: `Zz Test Free ${tag}`, description: '', priceKobo: 0, isFeatured: false, sortOrder: 9999 })).toMatchObject({ ok: false, error: 'INVALID' });
   });
+
+  test('renaming an item keeps its web address (links and Google ranking survive)', async () => {
+    const { data: item } = await db.from('menu_items').select('id, slug').eq('slug', `zz-test-${tag}-moinmoin`).single();
+    const r = await upsertMenuItem({ id: item!.id, name: `Zz Renamed ${tag}`, description: 'test', priceKobo: 75000, isFeatured: false, sortOrder: 9999 });
+    expect(r).toMatchObject({ ok: true });
+    expect((await db.from('menu_items').select('slug').eq('id', item!.id).single()).data!.slug).toBe(item!.slug);
+  });
 });

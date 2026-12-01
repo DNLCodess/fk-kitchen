@@ -77,3 +77,8 @@ test('a system problem shows a banner linking to Today', () => {
   const link = screen.getByRole('link', { name: /2 background tasks failed/ });
   expect(link.getAttribute('href')).toBe('/admin/today');
 });
+
+test('the taking-orders switch is a 48px tap target (owner UI rule)', () => {
+  render(<Board initial={initial} accepting deps={deps().d} />);
+  expect(screen.getByRole('switch', { name: 'Taking orders' }).className).toMatch(/\bh-12\b/);
+});

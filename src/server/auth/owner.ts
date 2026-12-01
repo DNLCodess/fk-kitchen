@@ -1,6 +1,7 @@
 import 'server-only';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createServerSupabase } from '@/lib/supabase/server';
 
@@ -15,7 +16,9 @@ export async function ownerFromUserId(userId: string): Promise<Owner | null> {
     .maybeSingle();
   // A lookup failure is not "not an owner": surface it instead of signing the owner out.
   if (error) throw new Error(`Could not check the kitchen admin: ${error.message}`);
-  if (!data || !data.active || !['owner', 'tester'].includes(data.role)) return null;
+  // 'tester' exists only for the automated tests; it never acts on the live kitchen.
+  const roles = serverEnv().appEnv === 'production' ? ['owner'] : ['owner', 'tester'];
+  if (!data || !data.active || !roles.includes(data.role)) return null;
   return { userId: data.user_id, name: data.name };
 }
 

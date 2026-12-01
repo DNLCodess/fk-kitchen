@@ -82,9 +82,11 @@ export function Board({
             const r = await deps.setAccepting(next);
             if (!r.ok) setAccepting(!next);
           }}
-          className={`relative h-9 w-16 rounded-full transition-colors ${accepting ? 'bg-forest' : 'bg-[#C5CCC8]'}`}
+          className="flex h-12 w-[76px] shrink-0 items-center justify-center"
         >
-          <span className={`absolute top-1 h-7 w-7 rounded-full bg-white transition-all ${accepting ? 'left-8' : 'left-1'}`} />
+          <span className={`relative h-9 w-16 rounded-full transition-colors ${accepting ? 'bg-forest' : 'bg-[#C5CCC8]'}`}>
+            <span className={`absolute top-1 h-7 w-7 rounded-full bg-white transition-all ${accepting ? 'left-8' : 'left-1'}`} />
+          </span>
         </button>
       </div>
 

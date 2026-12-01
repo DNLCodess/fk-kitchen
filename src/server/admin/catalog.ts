@@ -37,7 +37,6 @@ export async function upsertMenuItem(raw: ItemInput): Promise<Result> {
 
   const row = {
     name: input.name,
-    slug: input.slug ?? menuSlug(input.name),
     description: blankToNull(input.description),
     price_kobo: input.priceKobo,
     badge: blankToNull(input.badge),
@@ -47,9 +46,11 @@ export async function upsertMenuItem(raw: ItemInput): Promise<Result> {
     seo_description: blankToNull(input.seoDescription),
     image_alt: blankToNull(input.imageAlt),
   };
+  // An item keeps its web address when renamed (links and Google ranking, FR-43); only a new
+  // item, or an explicit slug, sets it.
   const { data, error } = input.id
-    ? await db.from('menu_items').update(row).eq('id', input.id).select('id').single()
-    : await db.from('menu_items').insert(row).select('id').single();
+    ? await db.from('menu_items').update(input.slug ? { ...row, slug: input.slug } : row).eq('id', input.id).select('id').single()
+    : await db.from('menu_items').insert({ ...row, slug: input.slug ?? menuSlug(input.name) }).select('id').single();
   if (error) return error.code === '23505' ? { ok: false, error: 'SLUG_TAKEN' } : { ok: false, error: 'INVALID' };
   updateTag(MENU_TAG);
   return { ok: true, id: data.id };
