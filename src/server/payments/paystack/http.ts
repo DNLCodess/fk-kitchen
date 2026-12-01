@@ -7,6 +7,7 @@ import {
   VERIFY_STATUSES,
   type InitializeInput,
   type PaystackClient,
+  type RefundResult,
   type VerifiedTransaction,
   type VerifyStatus,
 } from './types';
@@ -28,6 +29,12 @@ const verifyResponse = z.object({
     channel: z.string().nullable().optional(),
     fees: z.number().int().nullable().optional(),
   }),
+});
+
+// POST /refund body per PaystackHQ/openapi schemas/refund/Create.yaml; response read leniently.
+const refundResponse = z.object({
+  status: z.literal(true),
+  data: z.object({ id: z.union([z.number(), z.string()]), status: z.string().optional() }),
 });
 
 const BASE = 'https://api.paystack.co';
@@ -76,6 +83,14 @@ export class HttpPaystackClient implements PaystackClient {
     const r = initializeResponse.safeParse(json);
     if (!r.success) throw new PaystackUnavailableError('unexpected initialize response');
     return { authorizationUrl: r.data.data.authorization_url, accessCode: r.data.data.access_code };
+  }
+
+  async refund(reference: string, amountKobo: number, note: string): Promise<RefundResult> {
+    const json = await this.call('POST', '/refund', { transaction: reference, amount: amountKobo, currency: CURRENCY, merchant_note: note });
+    const r = refundResponse.safeParse(json);
+    if (!r.success) throw new PaystackUnavailableError('unexpected refund response');
+    const s = r.data.data.status;
+    return { providerRef: String(r.data.data.id), status: s === 'processed' ? 'processed' : s === 'failed' ? 'failed' : 'pending' };
   }
 
   async verify(reference: string): Promise<VerifiedTransaction> {

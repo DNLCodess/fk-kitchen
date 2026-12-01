@@ -25,7 +25,11 @@ export type InitializeInput = {
 export interface PaystackClient {
   initialize(i: InitializeInput): Promise<{ authorizationUrl: string; accessCode: string }>;
   verify(reference: string): Promise<VerifiedTransaction>;
+  /** Refund part or all of a transaction (FR-15). */
+  refund(reference: string, amountKobo: number, note: string): Promise<RefundResult>;
 }
+
+export type RefundResult = { providerRef: string; status: 'pending' | 'processed' | 'failed' };
 
 /** Paystack unreachable, timed out, 5xx or returned something we can't parse (spec E18). */
 export class PaystackUnavailableError extends AppError {

@@ -87,7 +87,7 @@ describe('reconciliation and expiry', () => {
 
   test('a Paystack outage does not count as a check', async () => {
     const id = await order(3);
-    const down = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); } };
+    const down = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); }, refund: async () => { throw new Error('unused'); } };
     await expect(verifyOrderPayment(id, 'reconcile', down)).rejects.toBeInstanceOf(PaystackUnavailableError);
     const { data } = await db.from('payments').select('verify_count, last_verified_at').eq('order_id', id).single();
     expect(data).toEqual({ verify_count: 0, last_verified_at: null });

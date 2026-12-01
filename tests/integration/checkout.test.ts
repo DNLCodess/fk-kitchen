@@ -84,7 +84,7 @@ describe('checkout', () => {
     const fake = new FakePaystackClient('http://localhost:3000');
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const slow: PaystackClient = { initialize: async (x) => { await gate; return fake.initialize(x); }, verify: (r) => fake.verify(r) };
+    const slow: PaystackClient = { initialize: async (x) => { await gate; return fake.initialize(x); }, verify: (r) => fake.verify(r), refund: async () => { throw new Error('unused'); } };
     const i = input();
     const first = checkout(i, ctx({ paystack: slow }));
     await new Promise((r) => setTimeout(r, 1500)); // the order exists; Paystack has not answered yet
@@ -97,7 +97,7 @@ describe('checkout', () => {
   }, 30_000);
 
   test('after a failed start, a retry gets a new Paystack reference and a working link', async () => {
-    const down: PaystackClient = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); } };
+    const down: PaystackClient = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); }, refund: async () => { throw new Error('unused'); } };
     const i = input();
     expect(await checkout(i, ctx({ paystack: down }))).toMatchObject({ ok: false, error: 'PAYMENT_PROVIDER_DOWN' });
     const { data: before } = await db.from('orders').select('payments(reference)').eq('idempotency_key', i.idempotencyKey).single();
@@ -173,6 +173,7 @@ describe('checkout', () => {
     const down: PaystackClient = {
       initialize: async () => { throw new PaystackUnavailableError('test'); },
       verify: async () => { throw new PaystackUnavailableError('test'); },
+      refund: async () => { throw new Error('unused'); },
     };
     const i = input();
     const r = await checkout(i, ctx({ paystack: down }));
