@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { raiseAlert } from '@/server/alerts/alerts';
 import { enqueueJob } from '@/server/jobs/queue';
 import { getPaystackClient } from './paystack';
-import type { PaystackClient } from './paystack/types';
+import { PaystackRejectedError, type PaystackClient } from './paystack/types';
 import type { RefundFault } from './refund-amount';
 
 export type RefundRequest = { orderId: string; amountKobo: number; fault: RefundFault; reason: string; ownerId: string };
@@ -56,7 +56,7 @@ export async function requestRefund(input: RefundRequest): Promise<RefundOutcome
   return { ok: true, refundId: refund.id };
 }
 
-/** Job handler: send a pending refund to Paystack; a failure flags the order for the owner. */
+/** Job handler: send a pending refund to Paystack exactly once; a failure flags the order. */
 export async function processRefund(payload: Record<string, unknown>, paystack: PaystackClient = getPaystackClient()): Promise<void> {
   const db = createAdminClient();
   const { data: refund } = await db
@@ -64,15 +64,44 @@ export async function processRefund(payload: Record<string, unknown>, paystack: 
     .select('id, amount_kobo, reason, status, provider_ref, payments(reference, order_id)')
     .eq('id', String(payload.refundId))
     .single();
-  if (!refund || refund.status !== 'pending' || refund.provider_ref) return; // already sent
+  if (!refund || refund.status !== 'pending') return;
   const pay = refund.payments as unknown as { reference: string; order_id: string };
-  const result = await paystack.refund(pay.reference, Number(refund.amount_kobo), refund.reason);
+
+  if (refund.provider_ref?.startsWith('sending:')) {
+    // An earlier attempt may have reached Paystack before timing out: never post it again.
+    await fail(refund.id, pay.order_id, Number(refund.amount_kobo), 'The refund may or may not have gone through. Check the Paystack dashboard before refunding again.');
+    return;
+  }
+  if (refund.provider_ref) return; // already accepted by Paystack
+
+  // Claim the send (compare-and-set), so two runners can't both post it.
+  const { data: claimed } = await db
+    .from('refunds')
+    .update({ provider_ref: `sending:${new Date().toISOString()}` })
+    .eq('id', refund.id)
+    .is('provider_ref', null)
+    .select('id');
+  if (!claimed?.length) return;
+
+  let result;
+  try {
+    result = await paystack.refund(pay.reference, Number(refund.amount_kobo), refund.reason);
+  } catch (e) {
+    if (e instanceof PaystackRejectedError) {
+      await fail(refund.id, pay.order_id, Number(refund.amount_kobo), `Paystack refused the refund: ${e.message}. Try again from the order or contact Paystack.`);
+      return;
+    }
+    throw e; // timeout/outage: the job retries, and the retry flags it instead of re-posting
+  }
   await db.from('refunds').update({ provider_ref: result.providerRef, status: result.status }).eq('id', refund.id);
   if (result.status === 'failed') {
-    await db
-      .from('orders')
-      .update({ attention: 'refund_failed', attention_note: 'Paystack could not process the refund. Retry it from the order.' })
-      .eq('id', pay.order_id);
-    await raiseAlert('refund_failed', refund.id, { detail: `Paystack could not refund ₦${Number(refund.amount_kobo) / 100}. Retry it from the order.` });
+    await fail(refund.id, pay.order_id, Number(refund.amount_kobo), 'Paystack could not process the refund. Retry it from the order.', false);
   }
+}
+
+async function fail(refundId: string, orderId: string, amountKobo: number, note: string, markRefund = true) {
+  const db = createAdminClient();
+  if (markRefund) await db.from('refunds').update({ status: 'failed' }).eq('id', refundId);
+  await db.from('orders').update({ attention: 'refund_failed', attention_note: note }).eq('id', orderId);
+  await raiseAlert('refund_failed', refundId, { detail: `Refund of ₦${amountKobo / 100}: ${note}` });
 }

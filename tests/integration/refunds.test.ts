@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'vitest';
 import { processRefund, requestRefund } from '@/server/payments/refunds';
-import type { PaystackClient } from '@/server/payments/paystack/types';
+import { PaystackRejectedError, PaystackUnavailableError, type PaystackClient } from '@/server/payments/paystack/types';
 import { adminClient, deleteTestOrders, seedOrder } from './clients';
 
 const db = adminClient();
@@ -54,5 +54,31 @@ describe('refunds', () => {
     expect(ref).toEqual({ status: 'failed', provider_ref: '99' });
     const { data: o } = await db.from('orders').select('attention').eq('id', id).single();
     expect(o!.attention).toBe('refund_failed');
+  });
+
+  test('a refund Paystack rejects is a final failure: marked failed, flagged and alerted', async () => {
+    const id = await paidOrder();
+    const r = await requestRefund({ orderId: id, amountKobo: 1000, fault: 'customer', reason: 'x', ownerId: 'o1' });
+    if (!r.ok) throw new Error('setup');
+    const rejecting = { refund: async () => { throw new PaystackRejectedError(400, 'Insufficient balance'); } } as unknown as PaystackClient;
+    await processRefund({ refundId: r.refundId }, rejecting); // must not throw (no pointless retries)
+    expect((await db.from('refunds').select('status').eq('id', r.refundId).single()).data!.status).toBe('failed');
+    expect((await db.from('orders').select('attention').eq('id', id).single()).data!.attention).toBe('refund_failed');
+    const { count } = await db.from('jobs').select('*', { count: 'exact', head: true }).eq('dedupe_key', `alert:refund_failed:${r.refundId}`);
+    expect(count).toBe(1);
+  });
+
+  test('a retry after a timeout never posts the refund twice', async () => {
+    const id = await paidOrder();
+    const r = await requestRefund({ orderId: id, amountKobo: 1000, fault: 'customer', reason: 'x', ownerId: 'o1' });
+    if (!r.ok) throw new Error('setup');
+    let posts = 0;
+    const slow = { refund: async () => { posts += 1; throw new PaystackUnavailableError('timeout'); } } as unknown as PaystackClient;
+    await expect(processRefund({ refundId: r.refundId }, slow)).rejects.toBeInstanceOf(PaystackUnavailableError);
+    await processRefund({ refundId: r.refundId }, slow); // the job's retry
+    expect(posts).toBe(1);
+    const { data: o } = await db.from('orders').select('attention, attention_note').eq('id', id).single();
+    expect(o!.attention).toBe('refund_failed');
+    expect(o!.attention_note).toMatch(/Check the Paystack dashboard/);
   });
 });
