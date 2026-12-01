@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   const minute = new Date().toISOString().slice(0, 16);
   await enqueueJob('reconcile_payments', {}, { dedupeKey: `reconcile:${minute}` });
   await enqueueJob('expire_orders', {}, { dedupeKey: `expire:${minute}` });
+  await enqueueJob('purge_old_rows', {}, { dedupeKey: `purge:${minute.slice(0, 10)}` }); // once a day
   const result = await runDueJobs({ budgetMs: 8000 });
   return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
 }

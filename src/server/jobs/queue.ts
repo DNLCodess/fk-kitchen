@@ -2,7 +2,7 @@ import 'server-only';
 import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-export type JobType = 'process_paystack_event' | 'reconcile_payments' | 'expire_orders';
+export type JobType = 'process_paystack_event' | 'reconcile_payments' | 'expire_orders' | 'purge_old_rows';
 export type JobHandler = (payload: Record<string, unknown>) => Promise<void>;
 export type JobHandlers = Record<string, JobHandler>;
 

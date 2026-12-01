@@ -87,3 +87,28 @@ describe('POST /api/jobs/run', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('retention', () => {
+  test('purges old finished jobs and old rate-limit windows, keeps recent ones and dead jobs for 30 days', async () => {
+    const { purgeOldRows } = await import('@/server/jobs/retention');
+    const type = `test_${Date.now()}_purge`;
+    const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    await db.from('jobs').insert([
+      { type, payload: { k: 'old-done' }, status: 'done', env: 'local', created_at: days(8) },
+      { type, payload: { k: 'new-done' }, status: 'done', env: 'local', created_at: days(1) },
+      { type, payload: { k: 'dead-10d' }, status: 'dead', env: 'local', created_at: days(10) },
+      { type, payload: { k: 'old-done-prod' }, status: 'done', env: 'production', created_at: days(8) },
+    ]);
+    const key = `rl-test-purge-${Date.now()}`;
+    await db.from('rate_limits').insert([
+      { key: `${key}-old`, window_start: days(2), count: 1 },
+      { key: `${key}-new`, window_start: new Date().toISOString(), count: 1 },
+    ]);
+    await purgeOldRows();
+    const left = ((await db.from('jobs').select('payload').eq('type', type)).data ?? []).map((j) => (j.payload as { k: string }).k).sort();
+    expect(left).toEqual(['dead-10d', 'new-done', 'old-done-prod']);
+    const rl = ((await db.from('rate_limits').select('key').like('key', `${key}%`)).data ?? []).map((r) => r.key);
+    expect(rl).toEqual([`${key}-new`]);
+    await db.from('rate_limits').delete().like('key', `${key}%`);
+  });
+});
