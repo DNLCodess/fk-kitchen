@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { computeTotals } from '@/lib/paystack-fee';
-import { checkout } from '@/server/checkout/checkout';
+import { getStoreSettingsFresh } from '@/server/catalog/fresh';
+import type { StoreSettings } from '@/server/catalog/types';
+import { checkout, previewCheckout } from '@/server/checkout/checkout';
+import { MockDeliveryProvider } from '@/server/delivery/mock';
+import { quoteDelivery } from '@/server/delivery/quote';
 import { FakePaystackClient } from '@/server/payments/paystack/fake';
 import { getTrackingView } from '@/server/tracking/tracking';
 import { PaystackUnavailableError, type PaystackClient } from '@/server/payments/paystack/types';
@@ -19,6 +23,8 @@ let n = 0;
 beforeAll(async () => {
   const { data } = await db.from('menu_items').select('id, price_kobo').eq('is_available', true).order('sort_order').limit(1).single();
   item = { id: data!.id, price: Number(data!.price_kobo) };
+  // Open all day in memory, so these run on the real clock (quotes expire in real time).
+  deliverySettings = { ...(await getStoreSettingsFresh()), acceptingOrders: true, openTime: '00:00', closeTime: '23:59', deliveryEnabled: true, kitchenLat: KITCHEN.lat, kitchenLng: KITCHEN.lng, deliveryRadiusKm: 10 };
 });
 
 function input(over: Record<string, unknown> = {}) {
@@ -34,6 +40,22 @@ function input(over: Record<string, unknown> = {}) {
   };
 }
 const ctx = (over: Partial<{ now: Date; paystack: PaystackClient }> = {}) => ({ ip: `test-${randomUUID()}`, now: OPEN, ...over });
+
+// Delivery runs on in-memory settings (delivery on, a kitchen pin) and the mock company under a
+// test id: the live settings row is never written.
+const KITCHEN = { lat: 7.3878, lng: 3.8964 };
+const BODIJA = { address: '12 Bodija Road', lat: 7.4352, lng: 3.9133 };
+let deliverySettings: StoreSettings;
+const mock = () => new MockDeliveryProvider({ kitchen: KITCHEN, radiusKm: 10, id: 'test-mock' });
+const dctx = (over: Record<string, unknown> = {}) => ({ ...ctx({ now: new Date() }), settings: deliverySettings, delivery: mock(), ...over });
+async function newQuote() {
+  const q = await quoteDelivery({ items: [{ id: item.id, qty: 2 }], ...BODIJA }, { ip: `test-${randomUUID()}`, settings: deliverySettings, provider: mock() });
+  if (!q.ok) throw new Error(`quote failed: ${q.error}`);
+  return q;
+}
+function deliveryInput(q: { quoteId: string; feeKobo: number }, over: Record<string, unknown> = {}) {
+  return input({ fulfillment: 'delivery', quoteId: q.quoteId, deliveryNotes: 'Blue gate', expectedTotalKobo: computeTotals(item.price * 2, q.feeKobo).totalKobo, ...over });
+}
 
 describe('checkout', () => {
   test('happy path pickup', async () => {
@@ -196,4 +218,54 @@ describe('checkout', () => {
     expect(outcomes.slice(0, -1).every((o) => o === 'ok')).toBe(true);
     expect(outcomes.length).toBeGreaterThanOrEqual(6);
   }, 30_000);
+
+  test('delivery order stores the quote\'s address and pin and charges its fee', async () => {
+    const q = await newQuote();
+    const i = deliveryInput(q);
+    const r = await checkout(i, dctx());
+    expect(r.ok).toBe(true);
+    const { data: o } = await db.from('orders').select('delivery_address, delivery_lat, delivery_lng, delivery_notes, delivery_fee_kobo, quote_id, total_kobo').eq('idempotency_key', i.idempotencyKey).single();
+    expect(o).toMatchObject({ delivery_address: BODIJA.address, delivery_lat: BODIJA.lat, delivery_lng: BODIJA.lng, delivery_notes: 'Blue gate', delivery_fee_kobo: q.feeKobo, quote_id: q.quoteId, total_kobo: i.expectedTotalKobo });
+  });
+
+  test('expired quote with an unchanged fee is replaced silently', async () => {
+    const q = await newQuote();
+    await db.from('delivery_quotes').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('id', q.quoteId);
+    const i = deliveryInput(q);
+    const r = await checkout(i, dctx());
+    expect(r.ok).toBe(true);
+    const { data: o } = await db.from('orders').select('quote_id, delivery_fee_kobo').eq('idempotency_key', i.idempotencyKey).single();
+    expect(o!.quote_id).not.toBe(q.quoteId);
+    expect(o!.delivery_fee_kobo).toBe(q.feeKobo);
+  });
+
+  test('expired quote with a new fee returns QUOTE_EXPIRED with the new quote', async () => {
+    const q = await newQuote();
+    // The stored quote said ₦100 less than the company now charges for this pin.
+    await db.from('delivery_quotes').update({ fee_kobo: q.feeKobo - 10000, expires_at: new Date(Date.now() - 1000).toISOString() }).eq('id', q.quoteId);
+    const i = deliveryInput({ quoteId: q.quoteId, feeKobo: q.feeKobo - 10000 });
+    const r = await checkout(i, dctx());
+    expect(r).toMatchObject({ ok: false, error: 'QUOTE_EXPIRED', newQuote: { feeKobo: q.feeKobo } });
+    const { count } = await db.from('orders').select('*', { count: 'exact', head: true }).eq('idempotency_key', i.idempotencyKey);
+    expect(count).toBe(0);
+  });
+
+  test('a quote cannot be used by two orders', async () => {
+    const q = await newQuote();
+    expect((await checkout(deliveryInput(q), dctx())).ok).toBe(true);
+    expect(await checkout(deliveryInput(q, { customer: { name: 'Automated Test', phone: testPhone(77) } }), dctx())).toMatchObject({ ok: false, error: 'QUOTE_EXPIRED' });
+  });
+
+  test('preview is rate limited per IP', async () => {
+    const ip = `test-${randomUUID()}`;
+    // A minute boundary can split the burst across two windows: allow up to 61 calls.
+    const outcomes: string[] = [];
+    for (let k = 0; k < 61 && !outcomes.includes('RATE_LIMITED'); k++) {
+      const r = await previewCheckout({ items: [{ id: item.id, qty: 1 }], fulfillment: 'pickup' }, { ip, now: OPEN });
+      outcomes.push(r.ok ? 'ok' : r.error);
+    }
+    expect(outcomes.at(-1)).toBe('RATE_LIMITED');
+    expect(outcomes.slice(0, -1).every((o) => o === 'ok')).toBe(true);
+    expect(outcomes.length).toBeGreaterThanOrEqual(31);
+  }, 90_000);
 });
