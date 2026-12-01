@@ -16,6 +16,9 @@ export const menuRow = z
     is_featured: z.boolean(),
     badge: z.string().nullable(),
     sort_order: z.number().int(),
+    seo_title: z.string().nullable().optional(),
+    seo_description: z.string().nullable().optional(),
+    image_alt: z.string().nullable().optional(),
   })
   .transform(
     (r): MenuItem => ({
@@ -29,6 +32,9 @@ export const menuRow = z
       isFeatured: r.is_featured,
       badge: r.badge,
       sortOrder: r.sort_order,
+      seoTitle: r.seo_title ?? null,
+      seoDescription: r.seo_description ?? null,
+      imageAlt: r.image_alt ?? null,
     }),
   );
 

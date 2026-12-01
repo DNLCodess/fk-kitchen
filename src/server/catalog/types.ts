@@ -12,6 +12,10 @@ export type MenuItem = {
   isFeatured: boolean;
   badge: string | null;
   sortOrder: number;
+  /** Owner-written Google text and photo description (FR-43); generated when empty. */
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  imageAlt?: string | null;
 };
 
 export type StoreSettings = StoreHoursSettings & {

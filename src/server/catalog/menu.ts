@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { menuRow, settingsRow } from './rows';
 import type { MenuItem, StoreSettings } from './types';
 
-const MENU_COLUMNS = 'id, slug, name, description, price_kobo, image_path, is_available, is_featured, badge, sort_order';
+const MENU_COLUMNS = 'id, slug, name, description, price_kobo, image_path, is_available, is_featured, badge, sort_order, seo_title, seo_description, image_alt';
 
 /** Cache tags. Owner edits call revalidateTag(...) so changes show immediately. */
 export const MENU_TAG = 'menu';
