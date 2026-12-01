@@ -46,14 +46,20 @@ export type Database = {
           cancellation_fee_kobo: number | null
           created_at: string
           eta: string | null
+          external_ref: string
           id: string
           last_polled_at: string | null
+          last_status_at: string | null
           order_id: string
+          pending_fee_kobo: number | null
+          pending_quote_id: string | null
           pickup_at: string | null
+          price_difference_kobo: number | null
           provider: string
           provider_ref: string | null
           quoted_fee_kobo: number
           raw: Json | null
+          rebooked: boolean
           rider_name: string | null
           rider_phone: string | null
           status: Database["public"]["Enums"]["delivery_status"]
@@ -67,14 +73,20 @@ export type Database = {
           cancellation_fee_kobo?: number | null
           created_at?: string
           eta?: string | null
+          external_ref: string
           id?: string
           last_polled_at?: string | null
+          last_status_at?: string | null
           order_id: string
+          pending_fee_kobo?: number | null
+          pending_quote_id?: string | null
           pickup_at?: string | null
+          price_difference_kobo?: number | null
           provider: string
           provider_ref?: string | null
           quoted_fee_kobo: number
           raw?: Json | null
+          rebooked?: boolean
           rider_name?: string | null
           rider_phone?: string | null
           status?: Database["public"]["Enums"]["delivery_status"]
@@ -88,14 +100,20 @@ export type Database = {
           cancellation_fee_kobo?: number | null
           created_at?: string
           eta?: string | null
+          external_ref?: string
           id?: string
           last_polled_at?: string | null
+          last_status_at?: string | null
           order_id?: string
+          pending_fee_kobo?: number | null
+          pending_quote_id?: string | null
           pickup_at?: string | null
+          price_difference_kobo?: number | null
           provider?: string
           provider_ref?: string | null
           quoted_fee_kobo?: number
           raw?: Json | null
+          rebooked?: boolean
           rider_name?: string | null
           rider_phone?: string | null
           status?: Database["public"]["Enums"]["delivery_status"]
@@ -109,6 +127,13 @@ export type Database = {
             columns: ["order_id"]
             isOneToOne: false
             referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deliveries_pending_quote_id_fkey"
+            columns: ["pending_quote_id"]
+            isOneToOne: false
+            referencedRelation: "delivery_quotes"
             referencedColumns: ["id"]
           },
         ]
@@ -741,6 +766,7 @@ export type Database = {
         | "rider_cancelled"
         | "dispute"
         | "refund_failed"
+        | "delivery_stale"
       delivery_status:
         | "requested"
         | "booked"
@@ -908,6 +934,7 @@ export const Constants = {
         "rider_cancelled",
         "dispute",
         "refund_failed",
+        "delivery_stale",
       ],
       delivery_status: [
         "requested",

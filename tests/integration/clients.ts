@@ -38,6 +38,8 @@ export async function deleteTestOrders() {
   await db.from('jobs').delete().eq('env', 'local').eq('type', 'send_alert');
   await db.from('orders').delete().like('public_ref', `${TEST_REF_PREFIX}%`);
   await db.from('orders').delete().like('customer_phone', '+23480000000%');
+  // Quotes made by tests (provider 'test-…'); orders that used them are gone by now.
+  await db.from('delivery_quotes').delete().like('provider', 'test-%');
   await db.from('rate_limits').delete().like('key', '%+23480000000%');
   await db.from('rate_limits').delete().like('key', '%:test-%');
 }
