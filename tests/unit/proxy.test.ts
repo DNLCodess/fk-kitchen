@@ -7,7 +7,9 @@ test.each([
   ['/admin/login', false, null],
   ['/admin/reset', false, null],
   ['/admin/orders', true, null],
-  ['/admin/login', true, '/admin/orders'],
+  // A signed-in user who isn't (or can't be confirmed as) an owner must be able to see the
+  // sign-in page; redirecting them would loop with requireOwner().
+  ['/admin/login', true, null],
 ] as const)('%s signed-in=%s → %s', (path, signedIn, expected) => {
   expect(adminRedirect(path, signedIn)).toBe(expected);
 });

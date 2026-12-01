@@ -22,7 +22,13 @@ export async function signInAction(_prev: SignInState, form: FormData): Promise<
   });
   if (error || !data.user) return { error: WRONG };
   // Only the kitchen's admins may use the dashboard; anyone else is signed straight back out.
-  if (!(await ownerFromUserId(data.user.id))) {
+  let owner;
+  try {
+    owner = await ownerFromUserId(data.user.id);
+  } catch {
+    return { error: "We couldn't check your account just now. Try again in a moment." };
+  }
+  if (!owner) {
     await supabase.auth.signOut();
     return { error: WRONG };
   }
@@ -38,8 +44,15 @@ export async function signInInlineAction(_prev: SignInState, form: FormData): Pr
     email: String(form.get('email') ?? '').trim(),
     password: String(form.get('password') ?? ''),
   });
-  if (error || !data.user || !(await ownerFromUserId(data.user.id))) {
-    if (data?.user) await supabase.auth.signOut();
+  if (error || !data.user) return { error: WRONG };
+  let owner;
+  try {
+    owner = await ownerFromUserId(data.user.id);
+  } catch {
+    return { error: "We couldn't check your account just now. Try again in a moment." };
+  }
+  if (!owner) {
+    await supabase.auth.signOut();
     return { error: WRONG };
   }
   return { error: null };

@@ -5,7 +5,9 @@ const PUBLIC_ADMIN = ['/admin/login', '/admin/reset'];
 export function adminRedirect(pathname: string, signedIn: boolean): string | null {
   const isPublic = PUBLIC_ADMIN.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   if (!signedIn) return isPublic ? null : `/admin/login?next=${encodeURIComponent(pathname)}`;
-  return pathname === '/admin/login' ? HOME : null;
+  // Signed in: let every page through. Whether the user is an owner is decided by requireOwner();
+  // bouncing /admin/login to the board here would loop for a signed-in non-owner.
+  return null;
 }
 
 /** Post-sign-in destination: only in-app /admin paths, never an open redirect. */

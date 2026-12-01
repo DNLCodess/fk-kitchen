@@ -8,11 +8,13 @@ export type Owner = { userId: string; name: string };
 
 /** The kitchen admin for this auth user, or null (FR-32: one role, checked on the server). */
 export async function ownerFromUserId(userId: string): Promise<Owner | null> {
-  const { data } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from('admins')
     .select('user_id, name, role, active')
     .eq('user_id', userId)
     .maybeSingle();
+  // A lookup failure is not "not an owner": surface it instead of signing the owner out.
+  if (error) throw new Error(`Could not check the kitchen admin: ${error.message}`);
   if (!data || !data.active || !['owner', 'tester'].includes(data.role)) return null;
   return { userId: data.user_id, name: data.name };
 }
