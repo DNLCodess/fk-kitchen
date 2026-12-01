@@ -1,9 +1,12 @@
 name: CI
 
+# Automatic runs are paused while the GitHub account's Actions billing is locked (owner decision,
+# 2026-12-01). Run it by hand from the Actions tab, or restore the triggers below to re-enable:
+#   pull_request:
+#   push:
+#     branches: [main]
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
