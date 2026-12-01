@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { OrderDetailView } from '@/components/admin/order-detail';
+import type { OrderDetail } from '@/server/admin/orders';
+
+const detail = (over: Partial<OrderDetail> = {}): OrderDetail => ({
+  id: 'o1', ref: 'FK-4M8D', status: 'paid', version: 1, fulfillment: 'pickup', createdAt: '2026-12-01T10:00:00Z', paidAt: '2026-12-01T10:01:00Z',
+  items: [{ name: 'Egg & Fish', qty: 3 }], totalKobo: 274113, customerName: 'Adebola', customerPhone: '+2349059445993',
+  attention: null, attentionNote: null, email: null, processingFeeKobo: 4113,
+  events: [{ to: 'pending_payment', at: '2026-12-01T10:00:00Z', actor: 'customer' }, { to: 'paid', at: '2026-12-01T10:01:00Z', actor: 'paystack:webhook' }],
+  payment: { status: 'success', channel: 'card', paidAt: '2026-12-01T10:01:00Z', reference: 'FK-4M8D-ABC123' }, refunds: [], ...over,
+});
+afterEach(cleanup);
+
+test('the big bottom button is the next step and calls advance with it', () => {
+  const onAdvance = vi.fn();
+  render(<OrderDetailView order={detail()} onAdvance={onAdvance} />);
+  const big = screen.getByRole('button', { name: 'Start packing' });
+  expect(big.className).toMatch(/h-14/); // ≥48px tap target (owner UI rule)
+  fireEvent.click(big);
+  expect(onAdvance).toHaveBeenCalledWith('preparing', 1);
+});
+
+test('call and WhatsApp the customer about this order', () => {
+  render(<OrderDetailView order={detail()} onAdvance={vi.fn()} />);
+  expect(screen.getByRole('link', { name: 'Call' }).getAttribute('href')).toBe('tel:+2349059445993');
+  expect(screen.getByRole('link', { name: 'WhatsApp' }).getAttribute('href')).toContain(encodeURIComponent('FK-4M8D'));
+});
+
+test('a finished order has no next-step button', () => {
+  render(<OrderDetailView order={detail({ status: 'picked_up' })} onAdvance={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: /Start packing|Ready|Handed over/ })).toBeNull();
+});
+
+test('shows the payment and the full history in plain words', () => {
+  render(<OrderDetailView order={detail()} onAdvance={vi.fn()} />);
+  expect(screen.getByText('Paid by card')).toBeTruthy();
+  const history = screen.getByRole('region', { name: 'History' });
+  expect(history.textContent).toMatch(/Order placed/);
+  expect(history.textContent).toMatch(/Paid/);
+});
