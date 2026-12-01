@@ -63,5 +63,7 @@ export function PinMap({ center, pin, onPin, label = 'Map: drag the pin to the e
     } else marker.current.setLatLng([pin.lat, pin.lng]);
   }, [pin]);
 
-  return <div ref={el} role="application" aria-label={label} className="h-72 w-full overflow-hidden rounded-2xl border border-line" />;
+  // `isolate` keeps Leaflet's internal z-indexes (400+) inside the map, so overlays such as the
+  // new-order alert and dialogs always cover it.
+  return <div ref={el} role="application" aria-label={label} className="relative isolate z-0 h-72 w-full overflow-hidden rounded-2xl border border-line" />;
 }
