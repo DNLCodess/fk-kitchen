@@ -135,7 +135,8 @@ describe('checkout', () => {
     const i = input();
     const a = await checkout(i, ctx());
     expect(a.ok).toBe(true);
-    await db.from('orders').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('idempotency_key', i.idempotencyKey);
+    // Expired relative to this test's clock (OPEN), not the real one (the test failed after 10:00 UTC).
+    await db.from('orders').update({ expires_at: new Date(OPEN.getTime() - 1000).toISOString() }).eq('idempotency_key', i.idempotencyKey);
     expect(await checkout(i, ctx())).toEqual({ ok: false, error: 'ATTEMPT_STALE' });
   });
 

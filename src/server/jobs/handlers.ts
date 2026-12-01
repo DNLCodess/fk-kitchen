@@ -1,5 +1,5 @@
 import 'server-only';
-import { expireOrders, reconcilePayments } from '@/server/payments/reconcile';
+import { expireOrders, reconcilePayments, reconcileTopUps } from '@/server/payments/reconcile';
 import { sendAlert } from '@/server/alerts/alerts';
 import { processRefund } from '@/server/payments/refunds';
 import { processPaystackEvent } from '@/server/payments/webhook';
@@ -12,7 +12,10 @@ import { purgeOldRows } from './retention';
 export function jobHandlers(): JobHandlers {
   return {
     process_paystack_event: processPaystackEvent,
-    reconcile_payments: async () => void (await reconcilePayments()),
+    reconcile_payments: async () => {
+      await reconcilePayments();
+      await reconcileTopUps();
+    },
     expire_orders: async () => void (await expireOrders()),
     purge_old_rows: async () => purgeOldRows(),
     process_refund: async (p) => processRefund(p),

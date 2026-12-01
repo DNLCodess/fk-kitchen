@@ -28,6 +28,11 @@ test('price changed offers the WhatsApp link for the customer', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Send link on WhatsApp' }));
   expect(h.onSendLink).toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Retry booking' })).toBeNull();
+  // The owner can settle it by phone too (§11.4: call after 20 minutes).
+  fireEvent.click(screen.getByRole('button', { name: 'Switch to pickup' }));
+  expect(h.onPickup).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Use my own rider' }));
+  expect(h.onRetry).toHaveBeenCalledWith('manual');
 });
 
 test('a failed drop-off offers re-delivery', () => {

@@ -54,8 +54,8 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
 
   // A delivery top-up (§11.4) never changes the order's status: it releases the held booking.
   if (pay.kind === 'top_up') {
-    await markPaymentSuccess(db, pay.id, tx, via, raw);
-    await applyTopUp(pay.order_id);
+    // Only the confirmation that flips the payment acts on it: webhook and verify can both arrive.
+    if (await markPaymentSuccess(db, pay.id, tx, via, raw)) await applyTopUp(pay.order_id, pay.id);
     return { outcome: 'paid' };
   }
 
@@ -94,8 +94,9 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
   return { outcome: 'already_paid' };
 }
 
-async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransaction, via: VerifyVia, raw: never) {
-  await db
+/** Record the success; true only for the call that changed it. */
+async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransaction, via: VerifyVia, raw: never): Promise<boolean> {
+  const { data } = await db
     .from('payments')
     .update({
       status: 'success',
@@ -106,7 +107,9 @@ async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransac
       raw,
     })
     .eq('id', paymentId)
-    .neq('status', 'success');
+    .neq('status', 'success')
+    .select('id');
+  return Boolean(data?.length);
 }
 
 /** E50: a second paid order for the same phone and identical cart within 60 minutes. */

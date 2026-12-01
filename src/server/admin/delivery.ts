@@ -5,11 +5,11 @@ import { whatsappLink } from '@/lib/phone';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getStoreSettingsFresh } from '@/server/catalog/fresh';
 import type { StoreSettings } from '@/server/catalog/types';
-import { cancelBookedDelivery, nextExternalRef } from '@/server/delivery/booking';
+import { agreedFee, cancelBookedDelivery, nextExternalRef } from '@/server/delivery/booking';
 import { priceDropoff } from '@/server/delivery/quote';
 import { getDeliveryProvider, kitchenPoint, providerById } from '@/server/delivery/registry';
 import { STATUS_RANK, type DeliveryProvider } from '@/server/delivery/types';
-import { requestRefund } from '@/server/payments/refunds';
+import { refundTopUps, requestRefund } from '@/server/payments/refunds';
 import { issueAccessToken } from '@/server/tracking/tracking';
 
 type Deps = { settings?: StoreSettings; provider?: DeliveryProvider | null; providerFor?: (id: string) => DeliveryProvider | null };
@@ -28,13 +28,15 @@ export async function ownerSwitchToPickup(orderId: string, ownerId: string, deps
   const o = await ownOrder(orderId);
   if (!o || o.fulfillment !== 'delivery' || !['paid', 'preparing', 'ready'].includes(o.status)) return { ok: false };
   const db = createAdminClient();
-  await cancelBookedDelivery(orderId, deps);
+  // Clear the old flag first: if the company cancel then fails, its flag must survive (review I8).
   await db.from('orders').update({ fulfillment: 'pickup', attention: null, attention_note: null }).eq('id', orderId);
   await db.from('order_events').insert({ order_id: orderId, from_status: o.status, to_status: o.status, actor: `owner:${ownerId}`, data: { switched_to_pickup: true, attention_resolved: o.attention } });
+  await cancelBookedDelivery(orderId, deps);
   if (Number(o.delivery_fee_kobo) > 0) {
     const r = await requestRefund({ orderId, amountKobo: Number(o.delivery_fee_kobo), fault: 'provider', reason: 'Switched to pickup: delivery unavailable', ownerId });
     if (!r.ok) await db.from('orders').update({ attention: 'refund_failed', attention_note: 'Switched to pickup; refund the delivery fee from the order.' }).eq('id', orderId);
   }
+  await refundTopUps(orderId, { reason: 'Switched to pickup: delivery unavailable', ownerId });
   return { ok: true };
 }
 
@@ -69,7 +71,8 @@ export async function redeliver(orderId: string, ownerId: string, deps: Deps = {
   if (!kitchen || !provider || o.delivery_lat === null || o.delivery_lng === null) return { ok: false, error: 'DELIVERY_UNAVAILABLE' };
   const q = await priceDropoff(provider, kitchen, { address: o.delivery_address ?? '', lat: o.delivery_lat, lng: o.delivery_lng });
   if (!q.ok) return { ok: false, error: 'DELIVERY_UNAVAILABLE' };
-  const paid = Number(o.delivery_fee_kobo);
+  // What the customer has agreed so far, top-ups included (review I4).
+  const paid = await agreedFee(o);
   await db.from('deliveries').insert({
     order_id: orderId,
     provider: provider.id,

@@ -91,9 +91,18 @@ export function AdminDeliveryPanel({
         </div>
       )}
       {attention === 'delivery_price_changed' && (
-        <button type="button" disabled={busy} onClick={onSendLink} className={`${btn} bg-forest text-white`}>
-          Send link on WhatsApp
-        </button>
+        <div className="flex flex-col gap-2">
+          <button type="button" disabled={busy} onClick={onSendLink} className={`${btn} bg-forest text-white`}>
+            Send link on WhatsApp
+          </button>
+          {/* If the customer answers by phone instead (§11.4: call after 20 minutes). */}
+          <button type="button" disabled={busy} onClick={onPickup} className={`${btn} border-[1.5px] border-line text-ink`}>
+            Switch to pickup
+          </button>
+          <button type="button" disabled={busy} onClick={() => onRetry('manual')} className={`${btn} border-[1.5px] border-forest text-forest`}>
+            Use my own rider
+          </button>
+        </div>
       )}
       {attention === 'delivery_failed' && (
         <div className="flex flex-col gap-2">

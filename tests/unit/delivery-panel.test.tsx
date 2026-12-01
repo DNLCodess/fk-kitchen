@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { DeliveryPanel } from '@/components/tracking/delivery-panel';
 
 afterEach(cleanup);
-const change = { kind: 'delivery_price_changed' as const, fromKobo: 80000, toKobo: 95000, topUpKobo: 15229, refundKobo: 250000 };
+const change = { kind: 'delivery_price_changed' as const, fromKobo: 80000, toKobo: 95000, topUpKobo: 15229, refundKobo: 250000, pickupAllowed: true };
 
 test('a price change offers three stacked choices with the amounts', () => {
   const onTopUp = vi.fn();
@@ -34,9 +34,15 @@ test('a rider on the way shows their name, a call link and the tracking link', (
 });
 
 test('a re-delivery after a failed drop-off says so and prices only the new delivery', () => {
-  const redelivery = { kind: 'redelivery' as const, fromKobo: 80000, toKobo: 160000, topUpKobo: 81320, refundKobo: 250000 };
+  const redelivery = { kind: 'redelivery' as const, fromKobo: 80000, toKobo: 160000, topUpKobo: 81320, refundKobo: 250000, pickupAllowed: true };
   render(<DeliveryPanel delivery={{ status: 'requested', rider: null, trackingUrl: null }} actionRequired={redelivery} onTopUp={vi.fn()} onChoice={vi.fn()} busy={false} />);
   expect(screen.getByText("Your delivery didn't reach you. A new delivery costs ₦800.")).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Pay ₦813.20' })).toBeTruthy();
   expect(screen.getByText(/Pickup: collect your order from the kitchen\./)).toBeTruthy();
+});
+
+test('once the food has left with a rider, pickup is not offered', () => {
+  render(<DeliveryPanel delivery={{ status: 'requested', rider: null, trackingUrl: null }} actionRequired={{ ...change, kind: 'redelivery', pickupAllowed: false }} onTopUp={vi.fn()} onChoice={vi.fn()} busy={false} />);
+  expect(screen.queryByRole('button', { name: 'Switch to pickup' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Cancel and refund' })).toBeTruthy();
 });

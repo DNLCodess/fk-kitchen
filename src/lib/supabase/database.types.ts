@@ -43,6 +43,7 @@ export type Database = {
         Row: {
           actual_cost_kobo: number | null
           booked_fee_kobo: number | null
+          booking_lease_until: string | null
           cancellation_fee_kobo: number | null
           created_at: string
           eta: string | null
@@ -70,6 +71,7 @@ export type Database = {
         Insert: {
           actual_cost_kobo?: number | null
           booked_fee_kobo?: number | null
+          booking_lease_until?: string | null
           cancellation_fee_kobo?: number | null
           created_at?: string
           eta?: string | null
@@ -97,6 +99,7 @@ export type Database = {
         Update: {
           actual_cost_kobo?: number | null
           booked_fee_kobo?: number | null
+          booking_lease_until?: string | null
           cancellation_fee_kobo?: number | null
           created_at?: string
           eta?: string | null

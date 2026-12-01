@@ -47,7 +47,7 @@ describe('the customer chooses after a delivery price change', () => {
   test('the tracking page shows the choice with the amounts', async () => {
     const { token, paidFee, total, processing } = await held();
     const view = await getTrackingView(token);
-    expect(view!.actionRequired).toEqual({ kind: 'delivery_price_changed', fromKobo: paidFee, toKobo: fee, topUpKobo: computeTotals(0, 10000).totalKobo, refundKobo: total - processing });
+    expect(view!.actionRequired).toEqual({ kind: 'delivery_price_changed', fromKobo: paidFee, toKobo: fee, topUpKobo: computeTotals(0, 10000).totalKobo, refundKobo: total - processing, pickupAllowed: true });
     expect(view!.delivery).toMatchObject({ status: 'requested', rider: null });
   });
 
@@ -60,7 +60,8 @@ describe('the customer chooses after a delivery price change', () => {
     const tx = { reference: pay!.reference, status: 'success' as const, amountKobo: Number(pay!.amount_kobo), currency: 'NGN', paidAt: new Date().toISOString(), channel: 'card', feesKobo: 10, raw: {} };
     await applyVerification(tx, 'webhook');
     expect((await orderOf(orderId)).attention).toBeNull();
-    const { data: jobs } = await db.from('jobs').select('id').eq('dedupe_key', `book_delivery:${orderId}:topup`);
+    const { data: d0 } = await db.from('deliveries').select('id').eq('order_id', orderId).single();
+    const { data: jobs } = await db.from('jobs').select('id').eq('dedupe_key', `book_delivery:${orderId}:topup:${d0!.id}`);
     expect(jobs).toHaveLength(1);
     expect(await bookDelivery({ orderId }, { provider: mockProvider(), settings })).toBe('booked');
     const { data: d } = await db.from('deliveries').select('booked_fee_kobo, quoted_fee_kobo, pending_fee_kobo').eq('order_id', orderId).single();

@@ -6,7 +6,17 @@ import { getPaystackClient } from './paystack';
 import { PaystackRejectedError, type PaystackClient } from './paystack/types';
 import type { RefundFault } from './refund-amount';
 
-export type RefundRequest = { orderId: string; amountKobo: number; fault: RefundFault; reason: string; ownerId: string; /** Event actor; defaults to owner:<ownerId>. */ actor?: string };
+export type RefundRequest = {
+  orderId: string;
+  amountKobo: number;
+  fault: RefundFault;
+  reason: string;
+  ownerId: string;
+  /** Event actor; defaults to owner:<ownerId>. */
+  actor?: string;
+  /** Refund this payment (e.g. a delivery top-up); defaults to the order's own payment. */
+  paymentId?: string;
+};
 export type RefundOutcome = { ok: true; refundId: string } | { ok: false; error: 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' };
 
 /**
@@ -14,14 +24,10 @@ export type RefundOutcome = { ok: true; refundId: string } | { ok: false; error:
  * two quick taps can never refund more than was paid (the second gets EXCEEDS_PAID).
  */
 /** Would this refund be accepted right now? (Checked before cancelling, so a cancel never strands a refund.) */
-export async function checkRefund(orderId: string, amountKobo: number): Promise<{ ok: true; paymentId: string } | Extract<RefundOutcome, { ok: false }>> {
+export async function checkRefund(orderId: string, amountKobo: number, paymentId?: string): Promise<{ ok: true; paymentId: string } | Extract<RefundOutcome, { ok: false }>> {
   if (!Number.isInteger(amountKobo) || amountKobo <= 0) return { ok: false, error: 'NOTHING_TO_REFUND' };
-  const { data: pay } = await createAdminClient()
-    .from('payments')
-    .select('id, amount_kobo, status, refunds(amount_kobo, status)')
-    .eq('order_id', orderId)
-    .eq('kind', 'order')
-    .maybeSingle();
+  const q = createAdminClient().from('payments').select('id, amount_kobo, status, refunds(amount_kobo, status)').eq('order_id', orderId);
+  const { data: pay } = await (paymentId ? q.eq('id', paymentId) : q.eq('kind', 'order')).maybeSingle();
   if (!pay || pay.status !== 'success') return { ok: false, error: 'NOT_PAID' };
   const refunded = pay.refunds.filter((r) => r.status !== 'failed').reduce((s, r) => s + Number(r.amount_kobo), 0);
   if (amountKobo > Number(pay.amount_kobo) - refunded) return { ok: false, error: 'EXCEEDS_PAID' };
@@ -29,7 +35,7 @@ export async function checkRefund(orderId: string, amountKobo: number): Promise<
 }
 
 export async function requestRefund(input: RefundRequest): Promise<RefundOutcome> {
-  const check = await checkRefund(input.orderId, input.amountKobo);
+  const check = await checkRefund(input.orderId, input.amountKobo, input.paymentId);
   if (!check.ok) return check;
   const db = createAdminClient();
   const pay = { id: check.paymentId };
@@ -54,6 +60,24 @@ export async function requestRefund(input: RefundRequest): Promise<RefundOutcome
   });
   await enqueueJob('process_refund', { refundId: refund.id }, { dedupeKey: `refund:${refund.id}` });
   return { ok: true, refundId: refund.id };
+}
+
+/**
+ * Refund every delivery top-up on an order in full (review I5): a top-up only ever paid for a
+ * delivery, so cancelling the order or switching to pickup gives it back.
+ */
+export async function refundTopUps(orderId: string, input: { reason: string; ownerId: string; actor?: string }): Promise<void> {
+  const { data: pays } = await createAdminClient()
+    .from('payments')
+    .select('id, amount_kobo, refunds(amount_kobo, status)')
+    .eq('order_id', orderId)
+    .eq('kind', 'top_up')
+    .eq('status', 'success');
+  for (const p of pays ?? []) {
+    const refunded = p.refunds.filter((r) => r.status !== 'failed').reduce((s, r) => s + Number(r.amount_kobo), 0);
+    const left = Number(p.amount_kobo) - refunded;
+    if (left > 0) await requestRefund({ orderId, paymentId: p.id, amountKobo: left, fault: 'provider', ...input });
+  }
 }
 
 /** Job handler: send a pending refund to Paystack exactly once; a failure flags the order. */

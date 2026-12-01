@@ -9,7 +9,7 @@ import { cancelBookedDelivery, enqueueBooking } from '@/server/delivery/booking'
 import type { DeliveryProvider, NormalizedStatus } from '@/server/delivery/types';
 import { transitionOrder } from '@/server/orders/transition';
 import type { RefundFault } from '@/server/payments/refund-amount';
-import { checkRefund, requestRefund } from '@/server/payments/refunds';
+import { checkRefund, refundTopUps, requestRefund } from '@/server/payments/refunds';
 
 export type BoardOrder = {
   id: string;
@@ -244,6 +244,8 @@ export async function cancelOrder(input: {
     actor: input.actor,
   });
   if (!refund.ok) await flagRefundProblem(input.orderId);
+  // Delivery top-ups go back too (review I5).
+  await refundTopUps(input.orderId, { reason: input.reason, ownerId: input.ownerId, actor: input.actor });
   return refund.ok ? { ok: true } : refund;
 }
 

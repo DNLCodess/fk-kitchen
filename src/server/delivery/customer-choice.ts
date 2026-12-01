@@ -8,11 +8,12 @@ import type { StoreSettings } from '@/server/catalog/types';
 import { receiptEmail } from '@/server/checkout/receipt-email';
 import { getPaystackClient } from '@/server/payments/paystack';
 import { PaystackRejectedError, PaystackUnavailableError, type PaystackClient } from '@/server/payments/paystack/types';
-import { requestRefund } from '@/server/payments/refunds';
+import { refundTopUps, requestRefund } from '@/server/payments/refunds';
+import { cancelBookedDelivery } from './booking';
+import type { DeliveryProvider } from './types';
 import { rateLimit } from '@/server/security/rate-limit';
 import { orderIdForToken } from '@/server/tracking/tracking';
 import type { OrderStatus } from '@/server/orders/state-machine';
-import { STATUS_RANK } from './types';
 
 type Hold = {
   order: { id: string; public_ref: string; status: OrderStatus; version: number; customer_email: string | null; delivery_fee_kobo: number; total_kobo: number; processing_fee_kobo: number };
@@ -105,21 +106,25 @@ export async function startTopUp(
  * - `pickup`: the delivery fee is refunded (the company's price change, so not the customer's fault);
  * - `refund`: the order is cancelled and refunded minus Paystack's fee (customer's choice, FR-15).
  */
-export async function chooseDeliveryOutcome(token: string, choice: 'pickup' | 'refund'): Promise<{ ok: true } | { ok: false; error: 'INVALID_STATE' }> {
+export async function chooseDeliveryOutcome(
+  token: string,
+  choice: 'pickup' | 'refund',
+  deps: { settings?: StoreSettings; providerFor?: (id: string) => DeliveryProvider | null } = {},
+): Promise<{ ok: true } | { ok: false; error: 'INVALID_STATE' }> {
   const hold = await currentHold(token);
   if (!hold) return { ok: false, error: 'INVALID_STATE' };
   const db = createAdminClient();
-  const { order, delivery } = hold;
+  const { order } = hold;
+  // Once the food has left with a rider (re-delivery after a failed drop-off), pickup is no longer
+  // a way out: the order can't go back to the counter (review I7).
+  if (choice === 'pickup' && order.status === 'out_for_delivery') return { ok: false, error: 'INVALID_STATE' };
 
   if (choice === 'pickup') {
-    const { data: released } = await db
-      .from('deliveries')
-      .update({ status: 'cancelled', status_rank: STATUS_RANK.cancelled, pending_fee_kobo: null, pending_quote_id: null })
-      .eq('id', delivery.id)
-      .not('pending_fee_kobo', 'is', null)
-      .select('id');
-    if (!released?.length) return { ok: false, error: 'INVALID_STATE' };
-    await db.from('orders').update({ fulfillment: 'pickup', attention: null, attention_note: null }).eq('id', order.id);
+    // Releases the hold once; any booking the company already made is cancelled with it (review I2).
+    const released = await cancelBookedDelivery(order.id, deps);
+    if (!released.claimed) return { ok: false, error: 'INVALID_STATE' };
+    await db.from('orders').update({ fulfillment: 'pickup' }).eq('id', order.id);
+    await db.from('orders').update({ attention: null, attention_note: null }).eq('id', order.id).eq('attention', 'delivery_price_changed');
     await db.from('order_events').insert({ order_id: order.id, from_status: order.status, to_status: order.status, actor: 'customer', data: { delivery_choice: 'pickup' } });
     if (!hold.redelivery && Number(order.delivery_fee_kobo) > 0) {
       const r = await requestRefund({
@@ -131,6 +136,7 @@ export async function chooseDeliveryOutcome(token: string, choice: 'pickup' | 'r
         actor: 'customer',
       });
       if (!r.ok) await db.from('orders').update({ attention: 'refund_failed', attention_note: 'The customer switched to pickup; refund their delivery fee from the order.' }).eq('id', order.id);
+      await refundTopUps(order.id, { reason: 'Switched to pickup after the delivery price changed', ownerId: 'customer', actor: 'customer' });
     }
     return { ok: true };
   }
@@ -143,9 +149,8 @@ export async function chooseDeliveryOutcome(token: string, choice: 'pickup' | 'r
     reason: 'Customer cancelled after the delivery price changed',
     ownerId: 'customer',
     actor: 'customer',
-  });
+  }, deps);
   if (!r.ok) return { ok: false, error: 'INVALID_STATE' };
-  await db.from('deliveries').update({ status: 'cancelled', status_rank: STATUS_RANK.cancelled, pending_fee_kobo: null, pending_quote_id: null }).eq('id', delivery.id);
   await db.from('orders').update({ attention: null, attention_note: null }).eq('id', order.id).eq('attention', 'delivery_price_changed');
   return { ok: true };
 }

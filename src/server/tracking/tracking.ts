@@ -2,6 +2,7 @@ import 'server-only';
 import { normalizeNigerianPhone } from '@/lib/phone';
 import { computeTotals } from '@/lib/paystack-fee';
 import type { NormalizedStatus } from '@/server/delivery/types';
+import { reconcileTopUps } from '@/server/payments/reconcile';
 import { verifyOrderPayment } from '@/server/payments/verify-order';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { OrderStatus } from '@/server/orders/state-machine';
@@ -42,6 +43,8 @@ export async function verifyForCustomer(token: string): Promise<void> {
   if (!limit.ok) return;
   try {
     await verifyOrderPayment(orderId, 'verify');
+    // A delivery top-up the customer just paid (review I6).
+    await reconcileTopUps(new Date(), { orderIds: [orderId], minAgeMs: 0 });
   } catch (e) {
     console.error('[track] verify failed', e instanceof Error ? e.message : e);
   }
@@ -92,6 +95,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
           toKobo: Number(d.pending_fee_kobo),
           topUpKobo: computeTotals(0, Number(d.pending_fee_kobo) - Number(d.quoted_fee_kobo)).totalKobo,
           refundKobo: Number(o.total_kobo) - Number(o.processing_fee_kobo),
+          pickupAllowed: o.status !== 'out_for_delivery',
         }
       : null,
   };

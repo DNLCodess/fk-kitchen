@@ -49,9 +49,11 @@ export function DeliveryPanel({
           <button type="button" disabled={busy} onClick={onTopUp} className="h-12 w-full rounded-xl bg-forest px-4 text-[15px] font-semibold whitespace-nowrap text-white disabled:opacity-70">
             Pay {formatNaira(a.topUpKobo)}
           </button>
-          <button type="button" disabled={busy} onClick={() => onChoice('pickup')} className="h-12 w-full rounded-xl border-[1.5px] border-forest bg-white px-4 text-[15px] font-semibold whitespace-nowrap text-forest disabled:opacity-70">
-            Switch to pickup
-          </button>
+          {a.pickupAllowed && (
+            <button type="button" disabled={busy} onClick={() => onChoice('pickup')} className="h-12 w-full rounded-xl border-[1.5px] border-forest bg-white px-4 text-[15px] font-semibold whitespace-nowrap text-forest disabled:opacity-70">
+              Switch to pickup
+            </button>
+          )}
           {confirmCancel ? (
             <button type="button" disabled={busy} onClick={() => onChoice('refund')} className="h-12 w-full rounded-xl border-[1.5px] border-[var(--danger)] bg-white px-4 text-[15px] font-semibold whitespace-nowrap text-[var(--danger)] disabled:opacity-70">
               Yes, cancel and refund {formatNaira(a.refundKobo)}
@@ -63,7 +65,7 @@ export function DeliveryPanel({
           )}
         </div>
         <p className="text-[13.5px] text-ink-2">
-          {again ? 'Pickup: collect your order from the kitchen.' : 'Pickup refunds your delivery fee.'} Cancelling refunds your total minus Paystack&apos;s
+          {a.pickupAllowed ? (again ? 'Pickup: collect your order from the kitchen. ' : 'Pickup refunds your delivery fee. ') : ''}Cancelling refunds your total minus Paystack&apos;s
           processing fee, which Paystack keeps.
         </p>
       </section>
