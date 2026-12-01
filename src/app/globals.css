@@ -103,3 +103,11 @@
     white-space: nowrap;
   }
 }
+/* Owner dashboard: phone-first, larger, higher-contrast text (owner UI rules, mockups screens-4/5). */
+.owner {
+  font-size: 18px;
+  line-height: 1.45;
+}
+.owner .text-ink-2 {
+  color: var(--owner-ink-2);
+}

@@ -5,6 +5,7 @@ import { Leaf } from '@/components/brand/leaf';
 import { ItemAddBar } from '@/components/menu/item-add-bar';
 import { MenuPhoto } from '@/components/menu/menu-photo';
 import { formatNaira } from '@/lib/money';
+import { seoDescription, seoTitle } from '@/server/catalog/seo';
 import { withFullStop } from '@/lib/store-copy';
 import { getMenu, getMenuItem, getStoreSettings } from '@/server/catalog/menu';
 import type { MenuItem, StoreSettings } from '@/server/catalog/types';
@@ -19,10 +20,9 @@ export async function generateMetadata(props: PageProps<'/menu/[slug]'>): Promis
   const { slug } = await props.params;
   const item = await getMenuItem(slug);
   if (!item) return {};
-  const title = `${item.name} moinmoin, ${formatNaira(item.priceKobo)}`;
   return {
-    title,
-    description: `${item.name} moinmoin from FK Kitchen, Old Ife Road, Ibadan. ${item.description ? withFullStop(item.description) + ' ' : ''}Order for delivery or pickup.`,
+    title: seoTitle(item),
+    description: seoDescription(item),
     alternates: { canonical: `/menu/${item.slug}` },
   };
 }

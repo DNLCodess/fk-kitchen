@@ -57,6 +57,23 @@ describe('HttpPaystackClient', () => {
   });
 });
 
+describe('HttpPaystackClient.refund', () => {
+  test('posts the transaction reference and kobo amount, returns the provider ref and status', async () => {
+    const calls: Call[] = [];
+    const client = new HttpPaystackClient('sk_test_abc', stub(200, { status: true, message: 'Refund has been queued for processing', data: { id: 3018284, status: 'pending' } }, calls));
+    const r = await client.refund('FK-4M8D-AB12CD', 270000, 'Customer cancelled');
+    expect(calls[0].url).toBe('https://api.paystack.co/refund');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ transaction: 'FK-4M8D-AB12CD', amount: 270000, currency: 'NGN', merchant_note: 'Customer cancelled' });
+    expect(r).toEqual({ providerRef: '3018284', status: 'pending' });
+  });
+  test('maps processed and failed, and treats anything else as pending', async () => {
+    const run = (status: string) => new HttpPaystackClient('k', stub(200, { status: true, data: { id: 1, status } })).refund('R', 1, 'x');
+    expect((await run('processed')).status).toBe('processed');
+    expect((await run('failed')).status).toBe('failed');
+    expect((await run('needs-attention')).status).toBe('pending');
+  });
+});
+
 describe('verifyPaystackSignature', () => {
   const secret = 'sk_test_secret';
   const body = '{"event":"charge.success","data":{"reference":"R"}}';

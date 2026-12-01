@@ -14,7 +14,8 @@
     "db:types": "dotenv -e .env.local -- sh -c \"supabase gen types typescript --db-url \\\"$SUPABASE_DB_URL\\\" --schema public > src/lib/supabase/database.types.ts\"",
     "db:push": "dotenv -e .env.local -- sh -c \"supabase db push --db-url \\\"$SUPABASE_DB_URL\\\" --include-seed\"",
     "prepare": "git config core.hooksPath .githooks || true",
-    "jobs:tick": "dotenv -e .env.local -e .env -- node scripts/jobs-tick.ts"
+    "jobs:tick": "dotenv -e .env.local -e .env -- node scripts/jobs-tick.ts",
+    "owner:create": "dotenv -e .env.local -e .env -- node scripts/create-owner.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

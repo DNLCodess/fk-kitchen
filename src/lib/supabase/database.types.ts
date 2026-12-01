@@ -590,6 +590,7 @@ export type Database = {
       }
       store_settings: {
         Row: {
+          closed_message: string | null
           accepting_orders: boolean
           close_time: string
           delivery_enabled: boolean
@@ -611,6 +612,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          closed_message?: string | null
           accepting_orders?: boolean
           close_time?: string
           delivery_enabled?: boolean
@@ -632,6 +634,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          closed_message?: string | null
           accepting_orders?: boolean
           close_time?: string
           delivery_enabled?: boolean
@@ -692,6 +695,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      is_owner: { Args: never; Returns: boolean }
       claim_jobs_env: {
         Args: { p_env: string; p_limit: number; p_lock_sec: number; p_types: string[] | null }
         Returns: Database["public"]["Tables"]["jobs"]["Row"][]
@@ -726,7 +730,7 @@ export type Database = {
       }
     }
     Enums: {
-      admin_role: "owner"
+      admin_role: "owner" | "tester"
       attention_reason:
         | "late_payment"
         | "amount_mismatch"
@@ -893,7 +897,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      admin_role: ["owner"],
+      admin_role: ["owner", "tester"],
       attention_reason: [
         "late_payment",
         "amount_mismatch",

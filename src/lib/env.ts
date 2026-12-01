@@ -10,6 +10,8 @@ export type ServerEnv = {
   siteUrl: string;
   /** Paystack needs an email; customers may skip it. Their receipts go to this inbox, plus-addressed. */
   receiptFallbackEmail: string;
+  /** Owner alert emails via Resend (NFR-O1); null locally, where alerts go to the log. */
+  alerts: { apiKey: string; to: string; from: string } | null;
 };
 
 const schema = z.object({
@@ -20,6 +22,9 @@ const schema = z.object({
   JOBS_SECRET: z.string().min(32, 'JOBS_SECRET must be at least 32 characters'),
   SITE_URL: z.string().url().optional(),
   RECEIPT_FALLBACK_EMAIL: z.email().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  ALERT_EMAIL_TO: z.email().optional(),
+  ALERT_EMAIL_FROM: z.string().optional(),
 });
 
 /** Pure: validates raw env values (spec NFR-S4, E21). Throws with a readable message. */
@@ -39,6 +44,8 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
   if (key?.startsWith('sk_test_') && prod) throw new Error('A test Paystack key is not allowed in production');
   if (prod && !e.SITE_URL) throw new Error('SITE_URL is required in production');
   if (prod && !e.RECEIPT_FALLBACK_EMAIL) throw new Error('RECEIPT_FALLBACK_EMAIL (an inbox the kitchen owns) is required in production');
+  const alerts = e.RESEND_API_KEY && e.ALERT_EMAIL_TO && e.ALERT_EMAIL_FROM ? { apiKey: e.RESEND_API_KEY, to: e.ALERT_EMAIL_TO, from: e.ALERT_EMAIL_FROM } : null;
+  if (prod && !alerts) throw new Error('RESEND_API_KEY, ALERT_EMAIL_TO and ALERT_EMAIL_FROM are required in production (owner alerts)');
   return {
     appEnv: e.APP_ENV,
     supabaseUrl: e.NEXT_PUBLIC_SUPABASE_URL,
@@ -47,6 +54,7 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
     jobsSecret: e.JOBS_SECRET,
     siteUrl: (e.SITE_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
     receiptFallbackEmail: e.RECEIPT_FALLBACK_EMAIL ?? 'orders@example.com',
+    alerts,
   };
 }
 

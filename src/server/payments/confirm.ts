@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { Database } from '@/lib/supabase/database.types';
 import { transitionOrder } from '@/server/orders/transition';
 import type { OrderStatus } from '@/server/orders/state-machine';
+import { raiseAlert } from '@/server/alerts/alerts';
 import type { VerifiedTransaction } from './paystack/types';
 
 type Db = SupabaseClient<Database>;
@@ -45,6 +46,8 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
     const note = `Paystack reported ${formatNaira(tx.amountKobo)} ${tx.currency}; expected ${formatNaira(Number(pay.amount_kobo))} (${pay.amount_kobo} kobo) ${CURRENCY}.`;
     await db.from('payments').update({ status: 'failed', raw }).eq('id', pay.id).neq('status', 'success');
     await db.from('orders').update({ attention: 'amount_mismatch', attention_note: note }).eq('id', pay.order_id).in('status', ['pending_payment', 'expired']);
+    const { data: o } = await db.from('orders').select('public_ref').eq('id', pay.order_id).single();
+    await raiseAlert('amount_mismatch', pay.order_id, { ref: o?.public_ref, detail: note });
     return { outcome: 'mismatch' };
   }
 

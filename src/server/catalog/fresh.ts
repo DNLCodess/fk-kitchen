@@ -7,7 +7,7 @@ import type { MenuItem, StoreSettings } from './types';
 export async function getMenuFresh(): Promise<MenuItem[]> {
   const { data, error } = await createAdminClient()
     .from('menu_items')
-    .select('id, slug, name, description, price_kobo, image_path, is_available, is_featured, badge, sort_order')
+    .select('id, slug, name, description, price_kobo, image_path, is_available, is_featured, badge, sort_order, seo_title, seo_description, image_alt')
     .order('sort_order');
   if (error) throw new Error(`Could not load the menu: ${error.message}`);
   return (data ?? []).map((r) => menuRow.parse(r));
