@@ -87,7 +87,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
       : null,
     actionRequired: held
       ? {
-          kind: 'delivery_price_changed',
+          kind: o.deliveries.some((x) => x.status === 'failed') ? 'redelivery' : 'delivery_price_changed',
           fromKobo: Number(d.quoted_fee_kobo),
           toKobo: Number(d.pending_fee_kobo),
           topUpKobo: computeTotals(0, Number(d.pending_fee_kobo) - Number(d.quoted_fee_kobo)).totalKobo,
@@ -118,6 +118,13 @@ export async function lookupOrder(input: { phone: string; ref: string }, ctx: { 
   const db = createAdminClient();
   const { data: o } = await db.from('orders').select('id').eq('public_ref', ref).eq('customer_phone', phone).maybeSingle();
   if (!o) return { found: false };
+  return { found: true, token: await issueAccessToken(o.id) };
+}
+
+/** A fresh tracking link for an order (lookup, or the owner sending it by WhatsApp). The original keeps working. */
+export async function issueAccessToken(orderId: string): Promise<string> {
+  const db = createAdminClient();
+  const o = { id: orderId };
   const { token, hash } = newTrackingToken();
   await db.from('order_access_tokens').insert({ token_hash: hash, order_id: o.id });
   // Keep only the newest few lookup links per order; older ones stop working.
@@ -128,5 +135,5 @@ export async function lookupOrder(input: { phone: string; ref: string }, ctx: { 
     .order('created_at', { ascending: false });
   const stale = (live ?? []).slice(MAX_LOOKUP_LINKS).map((t) => t.token_hash);
   if (stale.length) await db.from('order_access_tokens').delete().in('token_hash', stale);
-  return { found: true, token };
+  return token;
 }

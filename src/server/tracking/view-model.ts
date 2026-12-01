@@ -20,7 +20,7 @@ export type TrackingView = {
   /** The rider's progress (spec §9.1 `delivery`); no customer address, the link alone is the key. */
   delivery: { status: NormalizedStatus; rider: { name: string; phone: string } | null; trackingUrl: string | null } | null;
   /** The customer must choose after a delivery price change (§11.4). */
-  actionRequired: { kind: 'delivery_price_changed'; fromKobo: number; toKobo: number; topUpKobo: number; refundKobo: number } | null;
+  actionRequired: { kind: 'delivery_price_changed' | 'redelivery'; fromKobo: number; toKobo: number; topUpKobo: number; refundKobo: number } | null;
 };
 
 /** Customer-facing payment state from the order status and its payment's status. */

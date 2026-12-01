@@ -15,7 +15,8 @@ import { STATUS_RANK, type DeliveryProvider, type Quote } from './types';
 type Deps = { provider?: DeliveryProvider | null; settings?: StoreSettings; now?: Date };
 export type BookOutcome = 'booked' | 'held' | 'failed' | 'skipped';
 
-const ACTIVE_ORDER = ['paid', 'preparing', 'ready'];
+// out_for_delivery: a re-delivery after a failed drop-off (E26).
+const ACTIVE_ORDER = ['paid', 'preparing', 'ready', 'out_for_delivery'];
 const DONE = ['booked', 'rider_assigned', 'picked_up', 'delivered'];
 const ORDER_COLUMNS =
   'id, public_ref, status, fulfillment, quote_id, delivery_fee_kobo, delivery_address, delivery_lat, delivery_lng, delivery_notes, customer_name, customer_phone, env';
@@ -51,7 +52,7 @@ export async function bookDelivery(payload: { orderId?: unknown }, deps: Deps = 
   const d = row ?? (await createDelivery(order, provider.id));
   const cap = Number(d.quoted_fee_kobo); // what the customer has paid for delivery
 
-  const existing = await withTimeout(provider.findBooking(order.public_ref), BOOK_TIMEOUT_MS, 'Booking lookup');
+  const existing = await withTimeout(provider.findBooking(d.external_ref), BOOK_TIMEOUT_MS, 'Booking lookup');
   if (existing && !(await wasCancelled(order.id, existing.providerRef))) return markBooked(d.id, cap, existing, now, null);
 
   let quote: Quote;
@@ -75,7 +76,7 @@ export async function bookDelivery(payload: { orderId?: unknown }, deps: Deps = 
     const booked = await withTimeout(
       provider.book({
         quote,
-        orderRef: order.public_ref,
+        orderRef: d.external_ref,
         pickupAt: provider.capabilities.scheduledPickup ? new Date(now.getTime() + settings.prepBufferMin * 60_000) : undefined,
         sender: { name: 'FK Kitchen', phone: settings.kitchenPhone },
         recipient: { name: order.customer_name, phone: order.customer_phone },
@@ -131,6 +132,36 @@ export async function applyTopUp(orderId: string): Promise<void> {
   await enqueueBooking(orderId, 'topup');
 }
 
+/**
+ * E30: the kitchen cancels after a rider was booked. Cancel with the company once and record its
+ * fee against the order (the kitchen bears it). A failed cancel is flagged for the owner to phone.
+ */
+export async function cancelBookedDelivery(orderId: string, deps: { settings?: StoreSettings; providerFor?: (id: string) => DeliveryProvider | null } = {}): Promise<void> {
+  const db = createAdminClient();
+  const row = await activeDelivery(orderId);
+  if (!row) return;
+  const { data: d } = await db.from('deliveries').select('provider_ref').eq('id', row.id).single();
+  const providerRef = d?.provider_ref;
+  // Claim the row first so a double tap can't cancel twice.
+  const { data: claimed } = await db
+    .from('deliveries')
+    .update({ status: 'cancelled', status_rank: STATUS_RANK.cancelled, pending_fee_kobo: null, pending_quote_id: null })
+    .eq('id', row.id)
+    .not('status', 'in', '(failed,cancelled)')
+    .select('id');
+  if (!claimed?.length || !providerRef || row.status === 'requested') return;
+  const settings = deps.settings ?? (await getStoreSettingsFresh());
+  const provider = (deps.providerFor ?? ((id: string) => providerById(id, settings)))(row.provider);
+  try {
+    if (!provider) throw new FatalError(`No adapter for ${row.provider}`);
+    const { cancellationFeeKobo } = await withTimeout(provider.cancel(providerRef), BOOK_TIMEOUT_MS, 'Cancel delivery');
+    await db.from('deliveries').update({ cancellation_fee_kobo: cancellationFeeKobo }).eq('id', row.id);
+  } catch (e) {
+    const note = `The rider booking could not be cancelled with the delivery company (${e instanceof Error ? e.message : String(e)}). Call them to cancel.`;
+    await db.from('orders').update({ attention: 'delivery_failed', attention_note: note }).eq('id', orderId);
+  }
+}
+
 /** Job dead hook: retries ran out (spec §12 "On final failure"). */
 export async function bookingKeptFailing(payload: Record<string, unknown>, lastError: string): Promise<void> {
   const { data: order } = await createAdminClient().from('orders').select(ORDER_COLUMNS).eq('id', String(payload.orderId)).maybeSingle();
@@ -155,12 +186,13 @@ export async function retryDelivery(orderId: string, ownerId: string, mode: 'pro
     if (row) await db.from('deliveries').update({ status: 'cancelled', status_rank: STATUS_RANK.cancelled, pending_fee_kobo: null, pending_quote_id: null }).eq('id', row.id);
     const fee = row ? Number(row.quoted_fee_kobo) : Number(order.delivery_fee_kobo);
     const manual = new ManualDeliveryProvider({ kitchen, bands: settings.manualDeliveryBands, radiusKm: settings.deliveryRadiusKm, prepBufferMin: settings.prepBufferMin });
-    const booked = await manual.book({ quote: { feeKobo: fee, etaMin: 0, expiresAt: new Date() }, orderRef: order.public_ref, sender: { name: 'FK Kitchen', phone: settings.kitchenPhone }, recipient: { name: order.customer_name, phone: order.customer_phone } });
+    const externalRef = await nextExternalRef(order.id, order.public_ref);
+    const booked = await manual.book({ quote: { feeKobo: fee, etaMin: 0, expiresAt: new Date() }, orderRef: externalRef, sender: { name: 'FK Kitchen', phone: settings.kitchenPhone }, recipient: { name: order.customer_name, phone: order.customer_phone } });
     await db.from('deliveries').insert({
       order_id: orderId,
       provider: 'manual',
       provider_ref: booked.providerRef,
-      external_ref: order.public_ref,
+      external_ref: externalRef,
       status: 'booked',
       status_rank: STATUS_RANK.booked,
       quoted_fee_kobo: fee,
@@ -195,19 +227,35 @@ async function wasCancelled(orderId: string, providerRef: string) {
 async function activeDelivery(orderId: string) {
   const { data } = await createAdminClient()
     .from('deliveries')
-    .select('id, provider, status, quoted_fee_kobo, pending_fee_kobo')
+    .select('id, provider, status, quoted_fee_kobo, pending_fee_kobo, external_ref')
     .eq('order_id', orderId)
     .not('status', 'in', '(failed,cancelled)')
     .maybeSingle();
   return data;
 }
 
+/**
+ * Each delivery attempt has its own external id (FK-XXXX, then FK-XXXX-2, …), so a re-booking is
+ * never mistaken for the failed or cancelled booking before it (§12 idempotency).
+ */
+export async function nextExternalRef(orderId: string, publicRef: string): Promise<string> {
+  const { count } = await createAdminClient().from('deliveries').select('*', { count: 'exact', head: true }).eq('order_id', orderId);
+  return count ? `${publicRef}-${count + 1}` : publicRef;
+}
+
 async function createDelivery(order: OrderRow, providerId: string) {
   const db = createAdminClient();
   const { data, error } = await db
     .from('deliveries')
-    .insert({ order_id: order.id, provider: providerId, external_ref: order.public_ref, quoted_fee_kobo: Number(order.delivery_fee_kobo), status: 'requested', status_rank: STATUS_RANK.requested })
-    .select('id, provider, status, quoted_fee_kobo, pending_fee_kobo')
+    .insert({
+      order_id: order.id,
+      provider: providerId,
+      external_ref: await nextExternalRef(order.id, order.public_ref),
+      quoted_fee_kobo: Number(order.delivery_fee_kobo),
+      status: 'requested',
+      status_rank: STATUS_RANK.requested,
+    })
+    .select('id, provider, status, quoted_fee_kobo, pending_fee_kobo, external_ref')
     .single();
   if (!error) return data;
   // Another run created it first (one active delivery per order).

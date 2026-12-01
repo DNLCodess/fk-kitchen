@@ -17,6 +17,8 @@ import { STATUS_RANK } from './types';
 type Hold = {
   order: { id: string; public_ref: string; status: OrderStatus; version: number; customer_email: string | null; delivery_fee_kobo: number; total_kobo: number; processing_fee_kobo: number };
   delivery: { id: string; quoted_fee_kobo: number; pending_fee_kobo: number };
+  /** A second delivery after a failed drop-off (customer-caused, E26): pickup refunds nothing. */
+  redelivery: boolean;
 };
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
@@ -30,7 +32,7 @@ async function currentHold(token: string): Promise<Hold | null> {
     .select('id, public_ref, status, version, customer_email, delivery_fee_kobo, total_kobo, processing_fee_kobo, fulfillment')
     .eq('id', orderId)
     .single();
-  if (!order || order.fulfillment !== 'delivery' || !['paid', 'preparing', 'ready'].includes(order.status)) return null;
+  if (!order || order.fulfillment !== 'delivery' || !['paid', 'preparing', 'ready', 'out_for_delivery'].includes(order.status)) return null;
   const { data: d } = await db
     .from('deliveries')
     .select('id, quoted_fee_kobo, pending_fee_kobo')
@@ -39,7 +41,8 @@ async function currentHold(token: string): Promise<Hold | null> {
     .not('pending_fee_kobo', 'is', null)
     .maybeSingle();
   if (!d) return null;
-  return { order, delivery: { id: d.id, quoted_fee_kobo: Number(d.quoted_fee_kobo), pending_fee_kobo: Number(d.pending_fee_kobo) } };
+  const { count: failed } = await db.from('deliveries').select('*', { count: 'exact', head: true }).eq('order_id', orderId).eq('status', 'failed');
+  return { order, delivery: { id: d.id, quoted_fee_kobo: Number(d.quoted_fee_kobo), pending_fee_kobo: Number(d.pending_fee_kobo) }, redelivery: Boolean(failed) };
 }
 
 /** What the customer pays to keep delivery: the difference, grossed up for Paystack like any charge (D6). */
@@ -118,7 +121,7 @@ export async function chooseDeliveryOutcome(token: string, choice: 'pickup' | 'r
     if (!released?.length) return { ok: false, error: 'INVALID_STATE' };
     await db.from('orders').update({ fulfillment: 'pickup', attention: null, attention_note: null }).eq('id', order.id);
     await db.from('order_events').insert({ order_id: order.id, from_status: order.status, to_status: order.status, actor: 'customer', data: { delivery_choice: 'pickup' } });
-    if (Number(order.delivery_fee_kobo) > 0) {
+    if (!hold.redelivery && Number(order.delivery_fee_kobo) > 0) {
       const r = await requestRefund({
         orderId: order.id,
         amountKobo: Number(order.delivery_fee_kobo),
