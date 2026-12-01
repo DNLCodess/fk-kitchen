@@ -48,6 +48,13 @@ describe('parseServerEnv', () => {
     expect(parseServerEnv({ ...base, APP_ENV: 'local' }).alerts).toBeNull();
   });
 
+  test('the mock delivery provider is refused in production and allowed locally', () => {
+    const prod = { ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'k@gmail.com', RESEND_API_KEY: 're_x', ALERT_EMAIL_TO: 'o@gmail.com', ALERT_EMAIL_FROM: 'a@fk.ng' };
+    expect(() => parseServerEnv({ ...prod, DELIVERY_PROVIDER: 'mock' })).toThrow(/DELIVERY_PROVIDER/);
+    expect(parseServerEnv(prod).deliveryProvider).toBeNull();
+    expect(parseServerEnv({ ...base, APP_ENV: 'local', DELIVERY_PROVIDER: 'mock' }).deliveryProvider).toBe('mock');
+  });
+
   test('accepts a valid production configuration', () => {
     const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'kitchen@gmail.com', RESEND_API_KEY: 're_x', ALERT_EMAIL_TO: 'o@gmail.com', ALERT_EMAIL_FROM: 'a@fk.ng' });
     expect(env).toMatchObject({ appEnv: 'production', paystackSecretKey: 'sk_live_x', siteUrl: 'https://fk.ng' });
