@@ -116,7 +116,13 @@ export function CheckoutFlow({
     if (!normalizeNigerianPhone(details.phone)) e.phone = 'Enter a Nigerian phone number, e.g. 0905 944 5993.';
     if (details.email.trim() && !/^\S+@\S+\.\S+$/.test(details.email.trim())) e.email = 'Check the email address, or leave it empty.';
     setErrors(e);
-    if (Object.keys(e).length) return;
+    const firstInvalid = (['name', 'phone', 'email'] as const).find((k) => e[k]);
+    if (firstInvalid) {
+      // Move focus to the first field to fix (after the error renders), so keyboard and
+      // screen-reader users land on it.
+      setTimeout(() => document.getElementById(firstInvalid)?.focus(), 0);
+      return;
+    }
     setBusy(true);
     const r = await preview({ items, fulfillment });
     setBusy(false);
@@ -266,7 +272,9 @@ function Field(props: {
         className={`h-12 w-full rounded-xl border-[1.5px] px-3.5 text-[16px] ${props.error ? 'border-[var(--danger)]' : 'border-line'}`}
       />
       {props.error ? (
-        <p id={`${props.id}-error`} className="mt-1 text-[13px] text-[var(--danger)]">{props.error}</p>
+        <p id={`${props.id}-error`} role="alert" className="mt-1 text-[13px] text-[var(--danger)]">
+          {props.error}
+        </p>
       ) : props.hint ? (
         <p id={`${props.id}-hint`} className="mt-1 text-[13px] text-ink-2">{props.hint}</p>
       ) : null}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const path = vi.hoisted(() => ({ current: '/' }));
@@ -27,6 +27,14 @@ describe('PaymentInProgressBanner', () => {
     expect(await screen.findByText(/Payment in progress for order FK-4M8D/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Check payment' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Resume payment' }).getAttribute('href')).toBe('https://checkout.paystack.com/x');
+  });
+
+  test('can be hidden without forgetting the payment', async () => {
+    savePending({ ref: 'FK-4M8D', token, authorizationUrl: 'x', at: Date.now() });
+    render(<PaymentInProgressBanner status={vi.fn(async () => view('awaiting'))} check={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide' }));
+    expect(screen.queryByText(/Payment in progress/)).toBeNull();
+    expect(readPending()).not.toBeNull();
   });
 
   test('paid: clears the entry and links to tracking', async () => {

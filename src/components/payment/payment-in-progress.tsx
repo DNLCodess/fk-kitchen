@@ -99,6 +99,10 @@ export function PaymentInProgressBanner({ status = pendingStatusAction, check = 
             Resume payment
           </a>
         )}
+        {/* Hides the banner for now; the payment is still remembered for the next page. */}
+        <button type="button" onClick={() => setShown(null)} className={`${btn} flex-[0_1_90px] border-[1.5px] border-line text-ink`}>
+          Hide
+        </button>
       </div>
     </div>
   );

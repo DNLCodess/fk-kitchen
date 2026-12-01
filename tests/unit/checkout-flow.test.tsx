@@ -49,6 +49,9 @@ describe('CheckoutFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review order' }));
     expect(await screen.findByText(/Enter a Nigerian phone number/)).toBeTruthy();
     expect(screen.getByLabelText('Phone number').getAttribute('aria-invalid')).toBe('true');
+    // Announced to screen readers, and focus moves to the first field to fix.
+    expect(screen.getByRole('alert').textContent).toMatch(/Enter a Nigerian phone number/);
+    expect(document.activeElement).toBe(screen.getByLabelText('Phone number'));
     expect(preview).not.toHaveBeenCalled();
   });
 

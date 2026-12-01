@@ -101,7 +101,7 @@ export function CartProvider({
     <CartContext.Provider value={value}>
       {children}
       {capHit && (
-        <div role="status" className="fixed inset-x-3.5 top-4 z-50 mx-auto max-w-xl rounded-2xl border border-line bg-white p-4 text-[14.5px] shadow-lg">
+        <div role="status" className="fixed inset-x-3.5 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5rem))] z-50 mx-auto max-w-xl rounded-2xl border border-line bg-white p-4 text-[14.5px] shadow-lg">
           <p>
             That&apos;s the most we can take online ({maxItemsPerOrder} wraps). For bigger orders, message us and we&apos;ll
             sort it out.
