@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { computeTotals } from '@/lib/paystack-fee';
+import { checkout } from '@/server/checkout/checkout';
+import { FakePaystackClient } from '@/server/payments/paystack/fake';
+import { getTrackingView } from '@/server/tracking/tracking';
+import { PaystackUnavailableError, type PaystackClient } from '@/server/payments/paystack/types';
+import { adminClient, deleteTestOrders, testPhone } from './clients';
+
+afterAll(deleteTestOrders);
+
+const db = adminClient();
+/** 11:00 Lagos on a weekday: always within opening hours. */
+const OPEN = new Date('2026-12-01T10:00:00Z');
+const CLOSED = new Date('2026-12-01T19:00:00Z');
+let item: { id: string; price: number };
+let n = 0;
+
+beforeAll(async () => {
+  const { data } = await db.from('menu_items').select('id, price_kobo').eq('is_available', true).order('sort_order').limit(1).single();
+  item = { id: data!.id, price: Number(data!.price_kobo) };
+});
+
+function input(over: Record<string, unknown> = {}) {
+  n += 1;
+  const expected = computeTotals(item.price * 2, 0).totalKobo;
+  return {
+    idempotencyKey: randomUUID(),
+    items: [{ id: item.id, qty: 2 }],
+    customer: { name: 'Automated Test', phone: testPhone(n) },
+    fulfillment: 'pickup',
+    expectedTotalKobo: expected,
+    ...over,
+  };
+}
+const ctx = (over: Partial<{ now: Date; paystack: PaystackClient }> = {}) => ({ ip: `test-${randomUUID()}`, now: OPEN, ...over });
+
+describe('checkout', () => {
+  test('happy path pickup', async () => {
+    const i = input();
+    const r = await checkout(i, ctx());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.orderRef).toMatch(/^FK-[2-9A-HJKMNP-Z]{4}$/);
+    expect(r.trackingToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(r.authorizationUrl).toContain('/dev/paystack/');
+    const { data: o } = await db.from('orders').select('total_kobo, status, created_at, expires_at, customer_phone').eq('public_ref', r.orderRef).single();
+    expect(Number(o!.total_kobo)).toBe(i.expectedTotalKobo);
+    expect(o!.status).toBe('pending_payment');
+    expect(o!.customer_phone).toBe(i.customer.phone);
+    const ttl = new Date(o!.expires_at).getTime() - OPEN.getTime();
+    expect(Math.abs(ttl - 30 * 60000)).toBeLessThan(5000);
+    const { data: p } = await db.from('payments').select('authorization_url, reference').eq('order_id', (await db.from('orders').select('id').eq('public_ref', r.orderRef).single()).data!.id).single();
+    expect(p!.authorization_url).toBe(r.authorizationUrl);
+    expect(p!.reference).toMatch(new RegExp(`^${r.orderRef}-[2-9A-HJKMNP-Z]{6}$`));
+  });
+
+  test('same idempotencyKey returns the same order and URL', async () => {
+    const i = input();
+    const a = await checkout(i, ctx());
+    const b = await checkout(i, ctx());
+    expect(a.ok && b.ok).toBe(true);
+    if (!a.ok || !b.ok) return;
+    expect(b.orderRef).toBe(a.orderRef);
+    expect(b.authorizationUrl).toBe(a.authorizationUrl);
+    expect(b.trackingToken).toBeNull();
+  });
+
+  test('concurrent taps with one idempotencyKey create one order, one Paystack link, and a working tracking link', async () => {
+    const i = input();
+    const [a, b] = await Promise.all([checkout(i, ctx()), checkout(i, ctx())]);
+    expect(a.ok && b.ok).toBe(true);
+    if (!a.ok || !b.ok) return;
+    expect(a.orderRef).toBe(b.orderRef);
+    expect(a.authorizationUrl).toBe(b.authorizationUrl);
+    const token = a.trackingToken ?? b.trackingToken;
+    expect(token).not.toBeNull();
+    expect(await getTrackingView(token!)).not.toBeNull();
+    const { count } = await db.from('orders').select('*', { count: 'exact', head: true }).eq('idempotency_key', i.idempotencyKey);
+    expect(count).toBe(1);
+  }, 20_000);
+
+  test('a retry while Paystack is still starting never replaces the customer\'s link', async () => {
+    const fake = new FakePaystackClient('http://localhost:3000');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: PaystackClient = { initialize: async (x) => { await gate; return fake.initialize(x); }, verify: (r) => fake.verify(r) };
+    const i = input();
+    const first = checkout(i, ctx({ paystack: slow }));
+    await new Promise((r) => setTimeout(r, 1500)); // the order exists; Paystack has not answered yet
+    const retry = await checkout(i, ctx());
+    expect(retry).toMatchObject({ ok: false, error: 'PAYMENT_STARTING' });
+    release();
+    const a = await first;
+    expect(a.ok).toBe(true);
+    if (a.ok) expect(await getTrackingView(a.trackingToken!)).not.toBeNull();
+  }, 30_000);
+
+  test('after a failed start, a retry gets a new Paystack reference and a working link', async () => {
+    const down: PaystackClient = { initialize: async () => { throw new PaystackUnavailableError('t'); }, verify: async () => { throw new PaystackUnavailableError('t'); } };
+    const i = input();
+    expect(await checkout(i, ctx({ paystack: down }))).toMatchObject({ ok: false, error: 'PAYMENT_PROVIDER_DOWN' });
+    const { data: before } = await db.from('orders').select('payments(reference)').eq('idempotency_key', i.idempotencyKey).single();
+    const r = await checkout(i, ctx());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(await getTrackingView(r.trackingToken!)).not.toBeNull();
+    const { data: after } = await db.from('orders').select('payments(reference)').eq('idempotency_key', i.idempotencyKey).single();
+    expect(after!.payments[0].reference).not.toBe(before!.payments[0].reference);
+  }, 20_000);
+
+  test('a key whose order has expired is not replayed: the client must start a fresh attempt', async () => {
+    const i = input();
+    const a = await checkout(i, ctx());
+    expect(a.ok).toBe(true);
+    await db.from('orders').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('idempotency_key', i.idempotencyKey);
+    expect(await checkout(i, ctx())).toEqual({ ok: false, error: 'ATTEMPT_STALE' });
+  });
+
+  test('a key whose order is already paid is not replayed', async () => {
+    const i = input();
+    await checkout(i, ctx());
+    const { data: o } = await db.from('orders').select('id').eq('idempotency_key', i.idempotencyKey).single();
+    await db.rpc('transition_order', { p_order_id: o!.id, p_from: 'pending_payment', p_to: 'paid', p_expected_version: 0, p_actor: 'test' });
+    expect(await checkout(i, ctx())).toEqual({ ok: false, error: 'ATTEMPT_STALE' });
+  });
+
+  test('a replay after a price change still returns the original order', async () => {
+    const i = input();
+    const a = await checkout(i, ctx());
+    const b = await checkout({ ...i, expectedTotalKobo: 1 }, ctx());
+    expect(b.ok && a.ok && b.orderRef === a.orderRef).toBe(true);
+  });
+
+  test('tampered expectedTotalKobo → PRICE_CHANGED with server breakdown, no order created', async () => {
+    const i = input({ expectedTotalKobo: 100 });
+    const r = await checkout(i, ctx());
+    expect(r).toMatchObject({ ok: false, error: 'PRICE_CHANGED' });
+    if (r.ok || r.error !== 'PRICE_CHANGED') return;
+    expect(r.breakdown.totalKobo).toBe(computeTotals(item.price * 2, 0).totalKobo);
+    expect(r.breakdown.lines[0]).toMatchObject({ itemId: item.id, quantity: 2, unitPriceKobo: item.price });
+    const { count } = await db.from('orders').select('*', { count: 'exact', head: true }).eq('idempotency_key', i.idempotencyKey);
+    expect(count).toBe(0);
+  });
+
+  test('an item not on the menu → ITEM_UNAVAILABLE or INVALID_CART-style rejection', async () => {
+    const r = await checkout(input({ items: [{ id: randomUUID(), qty: 1 }] }), ctx());
+    expect(r).toMatchObject({ ok: false, error: 'ITEM_UNAVAILABLE' });
+  });
+
+  test('store closed → STORE_CLOSED with the next opening time', async () => {
+    const r = await checkout(input(), ctx({ now: CLOSED }));
+    expect(r).toMatchObject({ ok: false, error: 'STORE_CLOSED' });
+    if (!r.ok && r.error === 'STORE_CLOSED') expect(r.nextOpenAt).not.toBeNull();
+  });
+
+  test('delivery without a quote → DELIVERY_UNAVAILABLE', async () => {
+    const r = await checkout(input({ fulfillment: 'delivery' }), ctx());
+    expect(r).toMatchObject({ ok: false, error: 'DELIVERY_UNAVAILABLE' });
+  });
+
+  test('over the per-item cap → LIMIT_EXCEEDED', async () => {
+    const r = await checkout(input({ items: [{ id: item.id, qty: 21 }] }), ctx());
+    expect(r).toMatchObject({ ok: false, error: 'LIMIT_EXCEEDED', limit: 'per_item' });
+  });
+
+  test('foreign phone → INVALID_INPUT on customer.phone', async () => {
+    const r = await checkout(input({ customer: { name: 'Automated Test', phone: '+44 20 7946 0958' } }), ctx());
+    expect(r).toEqual({ ok: false, error: 'INVALID_INPUT', fields: ['customer.phone'] });
+  });
+
+  test('Paystack down → PAYMENT_PROVIDER_DOWN; the order stays pending', async () => {
+    const down: PaystackClient = {
+      initialize: async () => { throw new PaystackUnavailableError('test'); },
+      verify: async () => { throw new PaystackUnavailableError('test'); },
+    };
+    const i = input();
+    const r = await checkout(i, ctx({ paystack: down }));
+    expect(r).toEqual({ ok: false, error: 'PAYMENT_PROVIDER_DOWN' });
+    const { data } = await db.from('orders').select('status').eq('idempotency_key', i.idempotencyKey).single();
+    expect(data!.status).toBe('pending_payment');
+  });
+
+  test('the same phone is rate limited after 5 checkouts a minute', async () => {
+    const phone = testPhone(99);
+    await db.from('rate_limits').delete().eq('key', `checkout:phone:${phone}`);
+    // A minute boundary can split the burst across two windows, so allow up to 11 attempts:
+    // at least one window must then exceed 5.
+    const outcomes: string[] = [];
+    for (let k = 0; k < 11 && !outcomes.includes('RATE_LIMITED'); k++) {
+      const r = await checkout(input({ customer: { name: 'Automated Test', phone } }), ctx());
+      outcomes.push(r.ok ? 'ok' : r.error);
+    }
+    expect(outcomes.at(-1)).toBe('RATE_LIMITED');
+    expect(outcomes.slice(0, -1).every((o) => o === 'ok')).toBe(true);
+    expect(outcomes.length).toBeGreaterThanOrEqual(6);
+  }, 30_000);
+});

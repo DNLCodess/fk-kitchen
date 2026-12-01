@@ -8,5 +8,7 @@ export default defineConfig({
     environment: 'node',
     setupFiles: ['tests/integration/setup.ts'],
     fileParallelism: false,
+    // Every test talks to the hosted database; allow for network round trips.
+    testTimeout: 20_000,
   },
 });

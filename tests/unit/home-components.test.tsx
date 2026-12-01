@@ -89,3 +89,38 @@ describe('FulfillmentToggle keyboard', () => {
     expect(delivery.getAttribute('aria-checked')).toBe('true');
   });
 });
+
+describe('cart limits and fulfilment options', () => {
+  test('hitting the order cap explains and offers WhatsApp', () => {
+    render(
+      <CartProvider maxQtyPerItem={20} maxItemsPerOrder={2} kitchenPhone="+2349059445993">
+        <ul><MenuRow item={fish} canOrder /></ul>
+      </CartProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add Fish to cart' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Fish' }));
+    expect(screen.queryByText(/most we can take online/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Fish' }));
+    expect(screen.getByText(/most we can take online/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /WhatsApp/ }).getAttribute('href')).toContain('wa.me/2349059445993');
+    // Sits above the cart bar at the bottom, so it never covers the payment banner at the top.
+    expect(screen.getByText(/most we can take online/).closest('[role="status"]')!.className).toMatch(/bottom-/);
+  });
+
+  test('with delivery switched off, only Pickup is offered and the cart uses pickup', async () => {
+    const { FulfillmentToggle } = await import('@/components/home/delivery-pickup-switch');
+    const { useCart } = await import('@/components/cart/cart-provider');
+    function Mode() {
+      return <span data-testid="mode">{useCart().cart.fulfillment}</span>;
+    }
+    render(
+      <CartProvider maxQtyPerItem={20} fulfillmentOptions={['pickup']}>
+        <FulfillmentToggle />
+        <Mode />
+      </CartProvider>,
+    );
+    expect(screen.queryByRole('radio', { name: 'Delivery' })).toBeNull();
+    expect(screen.getByText('Pickup')).toBeTruthy();
+    expect(screen.getByTestId('mode').textContent).toBe('pickup');
+  });
+});

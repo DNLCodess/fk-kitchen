@@ -24,8 +24,12 @@ export function withFullStop(text: string): string {
 }
 
 /** The sentence under the hero heading. */
-export function heroLine(closedMessage: string | null): string {
-  if (!closedMessage) return 'Steamed in leaves the Ibadan way. Delivered across the city, or pick up from the kitchen.';
+export function heroLine(closedMessage: string | null, offers: { delivery: boolean } = { delivery: true }): string {
+  if (!closedMessage) {
+    return offers.delivery
+      ? 'Steamed in leaves the Ibadan way. Delivered across the city, or pick up from the kitchen.'
+      : 'Steamed in leaves the Ibadan way. Order online and pick up hot from the kitchen.';
+  }
   if (closedMessage.startsWith('Not taking orders')) return "We're not taking orders right now. Please check back soon.";
   return `We're closed right now. ${withFullStop(closedMessage)}`;
 }

@@ -157,6 +157,7 @@ export type Database = {
       }
       jobs: {
         Row: {
+          env: string
           attempts: number
           created_at: string
           dedupe_key: string | null
@@ -171,6 +172,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          env?: string
           attempts?: number
           created_at?: string
           dedupe_key?: string | null
@@ -185,6 +187,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          env?: string
           attempts?: number
           created_at?: string
           dedupe_key?: string | null
@@ -253,6 +256,20 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      order_access_tokens: {
+        Row: { created_at: string; expires_at: string; order_id: string; token_hash: string }
+        Insert: { created_at?: string; expires_at?: string; order_id: string; token_hash: string }
+        Update: { created_at?: string; expires_at?: string; order_id?: string; token_hash?: string }
+        Relationships: [
+          {
+            foreignKeyName: "order_access_tokens_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       order_events: {
         Row: {
@@ -342,6 +359,7 @@ export type Database = {
       }
       orders: {
         Row: {
+          env: string
           attention: Database["public"]["Enums"]["attention_reason"] | null
           attention_note: string | null
           created_at: string
@@ -369,6 +387,7 @@ export type Database = {
           version: number
         }
         Insert: {
+          env?: string
           attention?: Database["public"]["Enums"]["attention_reason"] | null
           attention_note?: string | null
           created_at?: string
@@ -396,6 +415,7 @@ export type Database = {
           version?: number
         }
         Update: {
+          env?: string
           attention?: Database["public"]["Enums"]["attention_reason"] | null
           attention_note?: string | null
           created_at?: string
@@ -434,7 +454,12 @@ export type Database = {
       }
       payments: {
         Row: {
+          init_started_at: string | null
+          access_code: string | null
           amount_kobo: number
+          authorization_url: string | null
+          last_verified_at: string | null
+          verify_count: number
           channel: string | null
           created_at: string
           fee_kobo: number | null
@@ -449,7 +474,12 @@ export type Database = {
           verified_via: string | null
         }
         Insert: {
+          init_started_at?: string | null
+          access_code?: string | null
           amount_kobo: number
+          authorization_url?: string | null
+          last_verified_at?: string | null
+          verify_count?: number
           channel?: string | null
           created_at?: string
           fee_kobo?: number | null
@@ -464,7 +494,12 @@ export type Database = {
           verified_via?: string | null
         }
         Update: {
+          init_started_at?: string | null
+          access_code?: string | null
           amount_kobo?: number
+          authorization_url?: string | null
+          last_verified_at?: string | null
+          verify_count?: number
           channel?: string | null
           created_at?: string
           fee_kobo?: number | null
@@ -657,6 +692,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_jobs_env: {
+        Args: { p_env: string; p_limit: number; p_lock_sec: number; p_types: string[] | null }
+        Returns: Database["public"]["Tables"]["jobs"]["Row"][]
+      }
+      claim_payment_start: { Args: { p_payment_id: string; p_stale_sec: number }; Returns: boolean }
+      claim_jobs: {
+        Args: { p_limit: number; p_lock_sec: number; p_types?: string[] }
+        Returns: Database["public"]["Tables"]["jobs"]["Row"][]
+      }
+      complete_job: { Args: { p_id: number }; Returns: undefined }
+      fail_job: { Args: { p_error: string; p_id: number; p_retry_at: string | null }; Returns: undefined }
+      schedule_job_runner: { Args: { p_secret: string; p_url: string }; Returns: undefined }
+      create_order: {
+        Args: { p_items: Json; p_order: Json; p_payment: Json }
+        Returns: { authorization_url: string | null; created: boolean; order_id: string; public_ref: string }[]
+      }
+      hit_rate_limit: {
+        Args: { p_key: string; p_limit: number; p_window_sec: number }
+        Returns: { allowed: boolean; retry_after_sec: number }[]
+      }
       transition_order: {
         Args: {
           p_actor: string

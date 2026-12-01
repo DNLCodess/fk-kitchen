@@ -1,0 +1,18 @@
+{
+  "status": true,
+  "message": "Verification successful",
+  "data": {
+    "id": 4099260516,
+    "domain": "test",
+    "status": "success",
+    "reference": "FK-4M8D-AB12CD",
+    "amount": 91371,
+    "gateway_response": "Successful",
+    "paid_at": "2026-11-30T10:15:04.000Z",
+    "created_at": "2026-11-30T10:14:41.000Z",
+    "channel": "card",
+    "currency": "NGN",
+    "fees": 1371,
+    "metadata": { "order_ref": "FK-4M8D" }
+  }
+}

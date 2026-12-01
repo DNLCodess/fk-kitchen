@@ -12,6 +12,7 @@ export function Hero({
   kitchenAddress,
   prepMinutes,
   heroImage,
+  deliveryEnabled = true,
 }: {
   status: string;
   isOpen: boolean;
@@ -19,6 +20,7 @@ export function Hero({
   kitchenAddress: string;
   prepMinutes: number;
   heroImage: string | null;
+  deliveryEnabled?: boolean;
 }) {
   return (
     <section className="bg-forest text-white">
@@ -38,7 +40,7 @@ export function Hero({
           <div className="pb-1 md:pb-8">
             <h1 className="mt-6 mb-3 text-[38px] leading-[0.98] text-white md:text-[64px]">Hot moinmoin from Old Ife Road</h1>
             <p className="mb-4 max-w-md text-[14.5px] leading-relaxed text-[var(--on-forest)] md:text-[17px]">
-              {heroLine(closedLine)}
+              {heroLine(closedLine, { delivery: deliveryEnabled })}
             </p>
             <DeliveryPickupSwitch kitchenAddress={kitchenAddress} prepMinutes={prepMinutes} />
           </div>

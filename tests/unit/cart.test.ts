@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { EMPTY_CART, addItem, cartCount, cartLines, cartSubtotal, parseCart, setFulfillment, setQty } from '@/lib/cart';
+import { EMPTY_CART, addItem, cartCount, cartLines, cartSubtotal, parseCart, setFulfillment, setQty, wouldExceedOrderCap } from '@/lib/cart';
 
 const menu = [
   { id: 'egg-and-fish', priceKobo: 90000 },
@@ -55,5 +55,24 @@ describe('cart against the live menu (sold-out or removed items)', () => {
       orderable: [{ id: 'egg-and-fish', quantity: 2 }],
       unavailable: [{ id: 'chicken', quantity: 1 }],
     });
+  });
+});
+
+describe('per-order cap (FR-5)', () => {
+  test('adding past the order cap is refused', () => {
+    let c = setQty(EMPTY_CART, 'chicken', 20);
+    c = setQty(c, 'egg-and-fish', 20);
+    c = setQty(c, 'fish', 10);
+    expect(cartCount(c)).toBe(50);
+    expect(addItem(c, 'beef', 20, 50)).toBe(c);
+  });
+  test('setQty clamps so the order never exceeds the cap', () => {
+    const c = setQty(setQty(EMPTY_CART, 'chicken', 45), 'fish', 10, 50);
+    expect(c.lines.fish).toBe(5);
+  });
+  test('wouldExceedOrderCap reports when an add is blocked', () => {
+    const full = setQty(EMPTY_CART, 'chicken', 50);
+    expect(wouldExceedOrderCap(full, 50)).toBe(true);
+    expect(wouldExceedOrderCap(setQty(EMPTY_CART, 'chicken', 49), 50)).toBe(false);
   });
 });
