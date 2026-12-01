@@ -1,0 +1,36 @@
+'use client';
+
+import { useMemo } from 'react';
+import { Board, type BoardDeps } from '@/components/admin/board';
+import type { BoardData } from '@/components/admin/use-board';
+import { createBrowserSupabase } from '@/lib/supabase/browser';
+import { advanceAction, boardAction, setAcceptingAction } from './actions';
+
+export function BoardClient({ initial, accepting, env }: { initial: BoardData; accepting: boolean; env: string }) {
+  const deps = useMemo<BoardDeps>(
+    () => ({
+      fetchBoard: async () => {
+        const r = await boardAction();
+        return r.ok ? { orders: r.orders, doneToday: r.doneToday } : null;
+      },
+      subscribe: (onChange, onStatus) => {
+        const supabase = createBrowserSupabase();
+        const channel = supabase
+          .channel(`board-${env}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `env=eq.${env}` }, onChange)
+          .subscribe((status) => onStatus(status === 'SUBSCRIBED' ? 'live' : status === 'CLOSED' ? 'offline' : 'reconnecting'));
+        return () => void supabase.removeChannel(channel);
+      },
+      advance: async (id, to, version) => {
+        const r = await advanceAction(id, to, version);
+        return r;
+      },
+      setAccepting: async (on) => {
+        const r = await setAcceptingAction(on);
+        return { ok: r.ok };
+      },
+    }),
+    [env],
+  );
+  return <Board initial={initial} accepting={accepting} deps={deps} />;
+}
