@@ -89,13 +89,46 @@ export async function bookDelivery(payload: { orderId?: unknown }, deps: Deps = 
     return markBooked(d.id, cap, booked, now, pickupAt);
   } catch (e) {
     if (e instanceof PriceChangedError) {
-      if (e.newFeeKobo > cap) return hold(order, d.id, cap, e.newFeeKobo, null);
+      if (e.newFeeKobo > cap) {
+        // Hold with a fresh quote at the new price, so a top-up books with it (best effort).
+        const fresh = await priceDropoff(provider, kitchen, { address: order.delivery_address ?? '', lat: order.delivery_lat ?? 0, lng: order.delivery_lng ?? 0 }).catch(() => null);
+        const usable = fresh?.ok && fresh.feeKobo <= e.newFeeKobo ? fresh : null;
+        return hold(order, d.id, cap, e.newFeeKobo, usable ? usable.quoteId : null);
+      }
       throw new RetryableError('The price moved but is still within what the customer paid: retry');
     }
     if (e instanceof NoCapacityError || e instanceof OutOfAreaError) return flagFailed(order, e.message);
     if (e instanceof FatalError) return flagFailed(order, e.reason);
     throw e;
   }
+}
+
+/**
+ * A top-up for a held delivery was paid (§11.4): the customer has now agreed the new fee. Move the
+ * hold onto the delivery and book. Idempotent: a second confirmation finds no hold.
+ */
+export async function applyTopUp(orderId: string): Promise<void> {
+  const db = createAdminClient();
+  const { data: d } = await db
+    .from('deliveries')
+    .select('id, pending_fee_kobo, pending_quote_id')
+    .eq('order_id', orderId)
+    .not('status', 'in', '(failed,cancelled)')
+    .not('pending_fee_kobo', 'is', null)
+    .maybeSingle();
+  if (!d) return;
+  const { data: moved } = await db
+    .from('deliveries')
+    .update({ quoted_fee_kobo: d.pending_fee_kobo!, pending_fee_kobo: null, pending_quote_id: null })
+    .eq('id', d.id)
+    .eq('pending_fee_kobo', d.pending_fee_kobo!)
+    .select('id');
+  if (!moved?.length) return;
+  if (d.pending_quote_id) await db.from('orders').update({ quote_id: d.pending_quote_id }).eq('id', orderId);
+  await db.from('orders').update({ attention: null, attention_note: null }).eq('id', orderId).eq('attention', 'delivery_price_changed');
+  const { data: o } = await db.from('orders').select('status').eq('id', orderId).single();
+  await db.from('order_events').insert({ order_id: orderId, from_status: o!.status, to_status: o!.status, actor: 'customer', data: { delivery_top_up_to_kobo: d.pending_fee_kobo } });
+  await enqueueBooking(orderId, 'topup');
 }
 
 /** Job dead hook: retries ran out (spec §12 "On final failure"). */

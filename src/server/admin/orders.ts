@@ -127,6 +127,7 @@ export async function advanceOrder(
   to: OrderStatus,
   expectedVersion: number,
   ownerId: string,
+  actor = `owner:${ownerId}`,
 ): Promise<{ ok: true; version: number } | { ok: false; error: 'CONFLICT' | 'INVALID' }> {
   const db = createAdminClient();
   const { data: o } = await db.from('orders').select('status, fulfillment, env').eq('id', id).maybeSingle();
@@ -137,7 +138,7 @@ export async function advanceOrder(
       from: o.status,
       to,
       expectedVersion,
-      actor: `owner:${ownerId}`,
+      actor,
       fulfillment: o.fulfillment,
     });
     return { ok: true, version: r.version };
@@ -188,6 +189,8 @@ export async function cancelOrder(input: {
   amountKobo: number;
   reason: string;
   ownerId: string;
+  /** Who cancelled, for the order history; defaults to the owner. */
+  actor?: string;
 }): Promise<{ ok: true } | { ok: false; error: 'CONFLICT' | 'INVALID' | 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' }> {
   if (!FAULTS.includes(input.fault) || !Number.isInteger(input.amountKobo) || input.amountKobo < 0) return { ok: false, error: 'INVALID' };
   // Check the refund first: a cancel must never leave the customer without the refund they're owed.
@@ -195,7 +198,7 @@ export async function cancelOrder(input: {
     const check = await checkRefund(input.orderId, input.amountKobo);
     if (!check.ok) return check;
   }
-  const moved = await advanceOrder(input.orderId, 'cancelled', input.expectedVersion, input.ownerId);
+  const moved = await advanceOrder(input.orderId, 'cancelled', input.expectedVersion, input.ownerId, input.actor);
   if (!moved.ok) return moved;
   if (input.amountKobo === 0) return { ok: true };
   const refund = await requestRefund({
@@ -204,6 +207,7 @@ export async function cancelOrder(input: {
     fault: input.fault,
     reason: input.reason,
     ownerId: input.ownerId,
+    actor: input.actor,
   });
   if (!refund.ok) await flagRefundProblem(input.orderId);
   return refund.ok ? { ok: true } : refund;

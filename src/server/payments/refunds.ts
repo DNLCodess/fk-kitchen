@@ -6,7 +6,7 @@ import { getPaystackClient } from './paystack';
 import { PaystackRejectedError, type PaystackClient } from './paystack/types';
 import type { RefundFault } from './refund-amount';
 
-export type RefundRequest = { orderId: string; amountKobo: number; fault: RefundFault; reason: string; ownerId: string };
+export type RefundRequest = { orderId: string; amountKobo: number; fault: RefundFault; reason: string; ownerId: string; /** Event actor; defaults to owner:<ownerId>. */ actor?: string };
 export type RefundOutcome = { ok: true; refundId: string } | { ok: false; error: 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' };
 
 /**
@@ -48,7 +48,7 @@ export async function requestRefund(input: RefundRequest): Promise<RefundOutcome
     order_id: input.orderId,
     from_status: order!.status,
     to_status: order!.status,
-    actor: `owner:${input.ownerId}`,
+    actor: input.actor ?? `owner:${input.ownerId}`,
     reason: input.reason,
     data: { refund_requested_kobo: input.amountKobo, fault: input.fault },
   });

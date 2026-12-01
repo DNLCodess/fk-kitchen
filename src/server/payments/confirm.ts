@@ -8,7 +8,7 @@ import type { Database } from '@/lib/supabase/database.types';
 import { transitionOrder } from '@/server/orders/transition';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import { raiseAlert } from '@/server/alerts/alerts';
-import { enqueueBooking } from '@/server/delivery/booking';
+import { applyTopUp, enqueueBooking } from '@/server/delivery/booking';
 import type { VerifiedTransaction } from './paystack/types';
 
 type Db = SupabaseClient<Database>;
@@ -50,6 +50,13 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
     const { data: o } = await db.from('orders').select('public_ref').eq('id', pay.order_id).single();
     await raiseAlert('amount_mismatch', pay.order_id, { ref: o?.public_ref, detail: note });
     return { outcome: 'mismatch' };
+  }
+
+  // A delivery top-up (§11.4) never changes the order's status: it releases the held booking.
+  if (pay.kind === 'top_up') {
+    await markPaymentSuccess(db, pay.id, tx, via, raw);
+    await applyTopUp(pay.order_id);
+    return { outcome: 'paid' };
   }
 
   // Up to two attempts: a version conflict from another writer means re-read and decide again.

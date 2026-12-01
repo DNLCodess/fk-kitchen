@@ -1,5 +1,7 @@
 import 'server-only';
 import { normalizeNigerianPhone } from '@/lib/phone';
+import { computeTotals } from '@/lib/paystack-fee';
+import type { NormalizedStatus } from '@/server/delivery/types';
 import { verifyOrderPayment } from '@/server/payments/verify-order';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { OrderStatus } from '@/server/orders/state-machine';
@@ -51,7 +53,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
   const { data: o } = await db
     .from('orders')
     .select(
-      'id, public_ref, status, fulfillment, created_at, paid_at, subtotal_kobo, delivery_fee_kobo, processing_fee_kobo, total_kobo, order_items(name_snapshot, quantity, line_total_kobo), payments(kind, status, authorization_url), order_events(to_status, created_at)',
+      'id, public_ref, status, fulfillment, created_at, paid_at, subtotal_kobo, delivery_fee_kobo, processing_fee_kobo, total_kobo, order_items(name_snapshot, quantity, line_total_kobo), payments(kind, status, authorization_url), order_events(to_status, created_at), deliveries(status, rider_name, rider_phone, tracking_url, quoted_fee_kobo, pending_fee_kobo, created_at)',
     )
     .eq('id', (await orderIdForToken(token)) ?? '00000000-0000-0000-0000-000000000000')
     .maybeSingle();
@@ -59,6 +61,8 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
   const { data: s } = await db.from('store_settings').select('kitchen_phone').single();
   const pay = o.payments.find((p) => p.kind === 'order') ?? null;
   const state = paymentState(o.status, pay?.status ?? null);
+  const d = o.fulfillment === 'delivery' ? ([...o.deliveries].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null) : null;
+  const held = d && d.pending_fee_kobo !== null && !['failed', 'cancelled'].includes(d.status);
   return {
     ref: o.public_ref,
     status: o.status,
@@ -78,6 +82,18 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
       .map((e) => ({ status: e.to_status as OrderStatus, at: e.created_at })),
     kitchenPhone: s?.kitchen_phone ?? '',
     authorizationUrl: state === 'awaiting' ? (pay?.authorization_url ?? null) : null,
+    delivery: d
+      ? { status: d.status as NormalizedStatus, rider: d.rider_name && d.rider_phone ? { name: d.rider_name, phone: d.rider_phone } : null, trackingUrl: d.tracking_url }
+      : null,
+    actionRequired: held
+      ? {
+          kind: 'delivery_price_changed',
+          fromKobo: Number(d.quoted_fee_kobo),
+          toKobo: Number(d.pending_fee_kobo),
+          topUpKobo: computeTotals(0, Number(d.pending_fee_kobo) - Number(d.quoted_fee_kobo)).totalKobo,
+          refundKobo: Number(o.total_kobo) - Number(o.processing_fee_kobo),
+        }
+      : null,
   };
 }
 
