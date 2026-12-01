@@ -8,6 +8,7 @@ import type { Database } from '@/lib/supabase/database.types';
 import { transitionOrder } from '@/server/orders/transition';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import { raiseAlert } from '@/server/alerts/alerts';
+import { enqueueBooking } from '@/server/delivery/booking';
 import type { VerifiedTransaction } from './paystack/types';
 
 type Db = SupabaseClient<Database>;
@@ -79,6 +80,8 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
       return { outcome: 'late_paid' };
     }
     await flagPossibleDuplicate(db, order!.id);
+    // FR-18: book the rider as soon as payment is confirmed (§11 step 3).
+    if (order!.fulfillment === 'delivery') await enqueueBooking(order!.id);
     return { outcome: 'paid' };
   }
   return { outcome: 'already_paid' };

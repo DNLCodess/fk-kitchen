@@ -33,6 +33,8 @@ export async function deleteTestOrders() {
   const { data: mine } = await db.from('orders').select('id, public_ref').or(`public_ref.like.${TEST_REF_PREFIX}%,customer_phone.like.+23480000000%`);
   if (mine?.length) {
     await db.from('rate_limits').delete().in('key', mine.flatMap((o) => [`verify:${o.id}`, `lookup:ref:${o.public_ref}`]));
+    // Delivery jobs queued for test orders (book_delivery:<order id>[:suffix]).
+    for (const o of mine) await db.from('jobs').delete().like('dedupe_key', `book_delivery:${o.id}%`);
   }
   // Alerts raised as a side effect of tests (local environment only; production never runs these).
   await db.from('jobs').delete().eq('env', 'local').eq('type', 'send_alert');

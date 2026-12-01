@@ -3,7 +3,8 @@ import { expireOrders, reconcilePayments } from '@/server/payments/reconcile';
 import { sendAlert } from '@/server/alerts/alerts';
 import { processRefund } from '@/server/payments/refunds';
 import { processPaystackEvent } from '@/server/payments/webhook';
-import type { JobHandlers } from './queue';
+import { bookDelivery, bookingKeptFailing } from '@/server/delivery/booking';
+import type { DeadHooks, JobHandlers } from './queue';
 import { purgeOldRows } from './retention';
 
 /** Job type → handler. Later tasks register theirs here. */
@@ -15,5 +16,10 @@ export function jobHandlers(): JobHandlers {
     purge_old_rows: async () => purgeOldRows(),
     process_refund: async (p) => processRefund(p),
     send_alert: async (p) => sendAlert(p),
+    book_delivery: async (p) => void (await bookDelivery(p)),
   };
+}
+
+export function jobDeadHooks(): DeadHooks {
+  return { book_delivery: bookingKeptFailing };
 }

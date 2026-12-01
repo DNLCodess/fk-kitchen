@@ -4,6 +4,7 @@ import { ConflictError, InvalidTransitionError } from '@/lib/errors';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { lagosDateAt } from '@/lib/time';
 import type { Fulfillment, OrderStatus } from '@/server/orders/state-machine';
+import { enqueueBooking } from '@/server/delivery/booking';
 import { transitionOrder } from '@/server/orders/transition';
 import type { RefundFault } from '@/server/payments/refund-amount';
 import { checkRefund, requestRefund } from '@/server/payments/refunds';
@@ -154,7 +155,7 @@ export async function advanceOrder(
 /** Clear a Needs-attention flag, keeping an audit event (spec §8.1: attention is orthogonal to status). */
 export async function resolveAttention(id: string, action: 'dismiss' | 'cook', ownerId: string): Promise<{ ok: boolean }> {
   const db = createAdminClient();
-  const { data: o } = await db.from('orders').select('status, attention, env').eq('id', id).maybeSingle();
+  const { data: o } = await db.from('orders').select('status, attention, env, fulfillment').eq('id', id).maybeSingle();
   if (!o || o.env !== serverEnv().appEnv || !o.attention) return { ok: false };
   if (action === 'cook' && o.attention !== 'late_payment') return { ok: false };
   const { data: cleared } = await db
@@ -171,6 +172,8 @@ export async function resolveAttention(id: string, action: 'dismiss' | 'cook', o
     actor: `owner:${ownerId}`,
     data: { attention_resolved: o.attention, action },
   });
+  // A late payment the owner chose to cook gets its rider now (E16: "normal flow plus booking").
+  if (action === 'cook' && o.fulfillment === 'delivery') await enqueueBooking(id);
   return { ok: true };
 }
 

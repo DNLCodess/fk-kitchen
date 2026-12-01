@@ -2,8 +2,8 @@ import 'server-only';
 import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { raiseAlert } from '@/server/alerts/alerts';
-import { jobHandlers } from './handlers';
-import { nextRunDelaySec, type JobHandlers } from './queue';
+import { jobDeadHooks, jobHandlers } from './handlers';
+import { nextRunDelaySec, type DeadHooks, type JobHandlers } from './queue';
 
 const LOCK_SEC = 60;
 
@@ -11,8 +11,9 @@ const LOCK_SEC = 60;
  * Drain due jobs until the time budget runs out. Only types with a handler are claimed, so
  * one runner never takes another's jobs. Failures retry on the type's schedule, then go dead.
  */
-export async function runDueJobs(opts: { budgetMs?: number; limit?: number; handlers?: JobHandlers } = {}) {
+export async function runDueJobs(opts: { budgetMs?: number; limit?: number; handlers?: JobHandlers; onDead?: DeadHooks } = {}) {
   const handlers = opts.handlers ?? jobHandlers();
+  const onDead = opts.onDead ?? jobDeadHooks();
   const types = Object.keys(handlers);
   const result = { done: 0, retried: 0, dead: 0 };
   if (types.length === 0) return result;
@@ -41,6 +42,7 @@ export async function runDueJobs(opts: { budgetMs?: number; limit?: number; hand
         if (retryAt) result.retried += 1;
         else {
           result.dead += 1;
+          await onDead[job.type]?.((job.payload ?? {}) as Record<string, unknown>, message);
           // Tell the owner, except about a failing alert itself (that would loop).
           if (job.type !== 'send_alert') await raiseAlert('dead_job', job.id, { detail: `${job.type} failed after ${job.attempts} tries: ${message}` });
         }
