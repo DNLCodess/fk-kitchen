@@ -15,15 +15,16 @@ beforeAll(async () => {
 });
 /** Put back every column exactly as it was (not just the ones a test meant to change). */
 async function restore() {
-  const { id: _id, updated_at: _u, ...row } = original;
+  const row: Record<string, unknown> = { ...original };
+  delete row.id;
+  delete row.updated_at;
   await db.from('store_settings').update(row as never).eq('id', true);
 }
 afterAll(async () => {
   await restore();
   const { data: now } = await db.from('store_settings').select('*').single();
-  const { updated_at: _a, ...was } = original;
-  const { updated_at: _b, ...is } = now!;
-  expect(is).toEqual(was);
+  const without = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'updated_at'));
+  expect(without(now!)).toEqual(without(original));
 });
 
 describe('settings', () => {

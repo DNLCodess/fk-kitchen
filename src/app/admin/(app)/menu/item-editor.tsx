@@ -24,9 +24,14 @@ export function ItemEditor({ id, initial, imagePath }: { id?: string; initial?: 
           className="mb-6 space-y-3 rounded-2xl border-[1.5px] border-line p-4"
           action={(form) =>
             start(async () => {
-              const r = await uploadPhotoAction(id, form);
-              setPhotoMsg(r.ok ? 'Photo updated.' : 'error' in r ? String(r.error) : 'Upload failed.');
-              router.refresh();
+              try {
+                const r = await uploadPhotoAction(id, form);
+                setPhotoMsg(r.ok ? 'Photo updated.' : 'error' in r ? String(r.error) : 'Upload failed.');
+                router.refresh();
+              } catch {
+                // e.g. the request was too large or the connection dropped: say so, keep the page.
+                setPhotoMsg("The photo didn't upload. Use one under 4 MB and try again.");
+              }
             })
           }
         >
