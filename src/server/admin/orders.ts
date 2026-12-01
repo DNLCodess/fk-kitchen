@@ -5,6 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { lagosDateAt } from '@/lib/time';
 import type { Fulfillment, OrderStatus } from '@/server/orders/state-machine';
 import { transitionOrder } from '@/server/orders/transition';
+import type { RefundFault } from '@/server/payments/refund-amount';
+import { requestRefund } from '@/server/payments/refunds';
 
 export type BoardOrder = {
   id: string;
@@ -165,4 +167,29 @@ export async function resolveAttention(id: string, action: 'dismiss' | 'cook', o
     data: { attention_resolved: o.attention, action },
   });
   return { ok: true };
+}
+
+/**
+ * Cancel a paid order and refund by fault (FR-15, E35). The cancel is compare-and-set, so a stale
+ * screen refunds nothing; a refund of 0 cancels without refunding.
+ */
+export async function cancelOrder(input: {
+  orderId: string;
+  expectedVersion: number;
+  fault: RefundFault;
+  amountKobo: number;
+  reason: string;
+  ownerId: string;
+}): Promise<{ ok: true } | { ok: false; error: 'CONFLICT' | 'INVALID' | 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' }> {
+  const moved = await advanceOrder(input.orderId, 'cancelled', input.expectedVersion, input.ownerId);
+  if (!moved.ok) return moved;
+  if (input.amountKobo <= 0) return { ok: true };
+  const refund = await requestRefund({
+    orderId: input.orderId,
+    amountKobo: input.amountKobo,
+    fault: input.fault,
+    reason: input.reason,
+    ownerId: input.ownerId,
+  });
+  return refund.ok ? { ok: true } : refund;
 }

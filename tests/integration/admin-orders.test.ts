@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'vitest';
-import { advanceOrder, loadBoard, loadOrderDetail, resolveAttention } from '@/server/admin/orders';
+import { advanceOrder, cancelOrder, loadBoard, loadOrderDetail, resolveAttention } from '@/server/admin/orders';
 import { adminClient, deleteTestOrders, seedOrder } from './clients';
 
 const db = adminClient();
@@ -62,5 +62,24 @@ describe('owner order services', () => {
     const d = await loadOrderDetail(id);
     expect(d!.events.map((e) => e.to)).toEqual(['paid']);
     expect(d!.customerName).toBe('Automated Test');
+  });
+
+  test('cancelOrder with kitchen fault cancels and queues one full refund', async () => {
+    const id = await order('paid');
+    await db.from('payments').insert({ order_id: id, reference: `ref-${id}`, amount_kobo: 91371, status: 'success' });
+    const r = await cancelOrder({ orderId: id, expectedVersion: 1, fault: 'kitchen', amountKobo: 91371, reason: 'We ran out', ownerId: 'o1' });
+    expect(r).toEqual({ ok: true });
+    expect((await db.from('orders').select('status').eq('id', id).single()).data!.status).toBe('cancelled');
+    const { data: refunds } = await db.from('refunds').select('amount_kobo, fault, status, payments!inner(order_id)').eq('payments.order_id', id);
+    expect(refunds!.map((x) => [x.amount_kobo, x.fault, x.status])).toEqual([[91371, 'kitchen', 'pending']]);
+    await db.from('jobs').delete().like('dedupe_key', 'refund:%').eq('env', 'local');
+  });
+
+  test('cancelOrder on a stale version is a CONFLICT and refunds nothing', async () => {
+    const id = await order('paid');
+    await db.from('payments').insert({ order_id: id, reference: `ref-${id}`, amount_kobo: 91371, status: 'success' });
+    expect(await cancelOrder({ orderId: id, expectedVersion: 0, fault: 'kitchen', amountKobo: 91371, reason: 'x', ownerId: 'o1' })).toEqual({ ok: false, error: 'CONFLICT' });
+    const { count } = await db.from('refunds').select('*, payments!inner(order_id)', { count: 'exact', head: true }).eq('payments.order_id', id);
+    expect(count).toBe(0);
   });
 });
