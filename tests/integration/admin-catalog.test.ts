@@ -10,7 +10,8 @@ import { adminClient } from './clients';
 const db = adminClient();
 const tag = randomUUID().slice(0, 8);
 afterAll(async () => {
-  await db.from('menu_items').delete().like('slug', 'zz-test-%');
+  // Slug or name: a renamed test item keeps (or, before I9, lost) its zz-test slug.
+  await db.from('menu_items').delete().or('slug.like.zz-test-%,name.like.Zz %');
 });
 
 describe('menu admin', () => {
