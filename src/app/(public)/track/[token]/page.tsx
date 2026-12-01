@@ -29,7 +29,8 @@ async function Track({ params }: { params: Promise<{ token: string }> }) {
   let view = await getTrackingView(token);
   if (!view) notFound();
   // Verify-on-return (spec §10.2 path 2): the customer just came back from Paystack.
-  if (view.paymentState === 'awaiting' || view.paymentState === 'pending_bank') {
+  // ...and after paying a delivery top-up (review I6).
+  if (view.paymentState === 'awaiting' || view.paymentState === 'pending_bank' || view.actionRequired) {
     await verifyForCustomer(token);
     view = (await getTrackingView(token)) ?? view;
   }

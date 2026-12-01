@@ -10,14 +10,21 @@ import type { MenuItem } from '@/server/catalog/types';
 import type { Breakdown, CheckoutError, CheckoutResult } from '@/server/checkout/checkout';
 import { CHECKOUT_ATTEMPT_KEY, clearCheckoutAttempt, clearPending, readPending, savePending, type PendingPayment } from '@/components/payment/storage';
 import { BreakdownTable } from './breakdown';
+import { DeliveryStep, type DeliveryChoice, type LocateResult, type QuoteResult } from './delivery-step';
 
-export type PreviewFn = (input: { items: { id: string; qty: number }[]; fulfillment: 'pickup' | 'delivery' }) => Promise<{ ok: true; breakdown: Breakdown } | CheckoutError>;
+export type PreviewFn = (input: { items: { id: string; qty: number }[]; fulfillment: 'pickup' | 'delivery'; quoteId?: string }) => Promise<{ ok: true; breakdown: Breakdown } | CheckoutError>;
+type Point = { lat: number; lng: number };
+
+const postJson = async <T,>(url: string, body: unknown): Promise<T> =>
+  (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<T>;
+const defaultLocate = (address: string) => postJson<LocateResult>('/api/checkout/locate', { address });
+const defaultQuote = (input: { items: { id: string; qty: number }[]; address: string; lat: number; lng: number }) => postJson<QuoteResult>('/api/checkout/quote', input);
 
 type Details = { name: string; phone: string; email: string };
 type Step =
   | { kind: 'details' }
   | { kind: 'review'; breakdown: Breakdown }
-  | { kind: 'price_changed'; from: Breakdown; to: Breakdown }
+  | { kind: 'price_changed'; from: Breakdown; to: Breakdown; title?: string }
   | { kind: 'error'; error: CheckoutError };
 
 const ATTEMPT_KEY = CHECKOUT_ATTEMPT_KEY;
@@ -44,6 +51,9 @@ export function CheckoutFlow({
   prepMinutes,
   preview,
   onRedirect = (url) => window.location.assign(url),
+  kitchen = null,
+  locate = defaultLocate,
+  quote = defaultQuote,
 }: {
   menu: MenuItem[];
   isOpen: boolean;
@@ -53,8 +63,14 @@ export function CheckoutFlow({
   prepMinutes: number;
   preview: PreviewFn;
   onRedirect?: (url: string, result: Extract<CheckoutResult, { ok: true }>) => void;
+  /** The kitchen's pin: where the map opens when an address can't be found. */
+  kitchen?: Point | null;
+  locate?: (address: string) => Promise<LocateResult>;
+  quote?: (input: { items: { id: string; qty: number }[]; address: string; lat: number; lng: number }) => Promise<QuoteResult>;
 }) {
-  const { cart, ready, fulfillmentOptions } = useCart();
+  const { cart, ready, fulfillmentOptions, setMode } = useCart();
+  const [delivery, setDelivery] = useState<DeliveryChoice | null>(null);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [details, setDetails] = useState<Details>({ name: '', phone: '', email: '' });
   const [errors, setErrors] = useState<Partial<Record<keyof Details, string>>>({});
   const [step, setStep] = useState<Step>({ kind: 'details' });
@@ -123,8 +139,13 @@ export function CheckoutFlow({
       setTimeout(() => document.getElementById(firstInvalid)?.focus(), 0);
       return;
     }
+    if (fulfillment === 'delivery' && !delivery) {
+      setDeliveryError('Confirm your pin on the map to get the delivery price.');
+      setTimeout(() => document.getElementById('delivery-address')?.focus(), 0);
+      return;
+    }
     setBusy(true);
-    const r = await preview({ items, fulfillment });
+    const r = await preview(fulfillment === 'delivery' ? { items, fulfillment, quoteId: delivery!.quoteId } : { items, fulfillment });
     setBusy(false);
     setStep(r.ok ? { kind: 'review', breakdown: r.breakdown } : { kind: 'error', error: r });
   };
@@ -134,7 +155,8 @@ export function CheckoutFlow({
     inFlight.current = true;
     setBusy(true);
     try {
-      const signature = JSON.stringify({ items, fulfillment, d: details.phone });
+      const quoteId = fulfillment === 'delivery' ? delivery?.quoteId : undefined;
+      const signature = JSON.stringify({ items, fulfillment, d: details.phone, q: quoteId });
       const send = async () => {
         const res = await fetch('/api/checkout', {
           method: 'POST',
@@ -144,6 +166,8 @@ export function CheckoutFlow({
             items,
             customer: { name: details.name, phone: details.phone, email: details.email || undefined },
             fulfillment,
+            quoteId,
+            deliveryNotes: fulfillment === 'delivery' ? delivery?.notes || undefined : undefined,
             expectedTotalKobo: expected.totalKobo,
           }),
         });
@@ -166,7 +190,16 @@ export function CheckoutFlow({
         return onRedirect(r.authorizationUrl, r);
       }
       if (r.error === 'PRICE_CHANGED') setStep({ kind: 'price_changed', from: expected, to: r.breakdown });
-      else setStep({ kind: 'error', error: r });
+      else if (r.error === 'QUOTE_EXPIRED' && r.newQuote && delivery) {
+        // The company's price moved while the customer was checking out (§11.2): show it, then confirm.
+        const next = { ...delivery, quoteId: r.newQuote.quoteId, feeKobo: r.newQuote.feeKobo, etaMin: r.newQuote.etaMin };
+        setDelivery(next);
+        const p = await preview({ items, fulfillment, quoteId: next.quoteId });
+        setStep(p.ok ? { kind: 'price_changed', from: expected, to: p.breakdown, title: 'The delivery price changed' } : { kind: 'error', error: p });
+      } else {
+        if (r.error === 'QUOTE_EXPIRED') setDelivery(null);
+        setStep({ kind: 'error', error: r });
+      }
     } catch {
       setStep({ kind: 'error', error: { ok: false, error: 'PAYMENT_PROVIDER_DOWN' } });
     } finally {
@@ -180,7 +213,9 @@ export function CheckoutFlow({
       <div className="space-y-4">
         <h1 className="text-[28px] leading-tight">Check and pay</h1>
         <p className="text-[15px] text-ink-2">
-          {fulfillment === 'pickup' ? `Pickup at ${kitchenAddress}. Ready about ${prepMinutes} min after you pay.` : 'Delivery'}
+          {fulfillment === 'pickup'
+            ? `Pickup at ${kitchenAddress}. Ready about ${prepMinutes} min after you pay.`
+            : `Delivery to ${delivery?.address}. About ${delivery?.etaMin} min after you pay.`}
         </p>
         <BreakdownTable breakdown={step.breakdown} />
         <PayButton total={step.breakdown.totalKobo} busy={busy} onPay={() => pay(step.breakdown)} />
@@ -195,7 +230,7 @@ export function CheckoutFlow({
   if (step.kind === 'price_changed') {
     return (
       <div className="space-y-4">
-        <h1 className="text-[28px] leading-tight">The price changed</h1>
+        <h1 className="text-[28px] leading-tight">{step.title ?? 'The price changed'}</h1>
         <p className="text-[15px] text-ink-2">Nothing has been charged. A price was updated while you were checking out, so here&apos;s the new total.</p>
         <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-line p-4 text-[15px]">
           <dt className="text-ink-2">Before</dt>
@@ -234,6 +269,26 @@ export function CheckoutFlow({
           <p className="mt-1 text-[15px]">{kitchenAddress}</p>
           <p className="mt-1 text-[13.5px] text-ink-2">Ready about {prepMinutes} min after you pay.</p>
         </div>
+      )}
+      {fulfillmentOptions.includes('delivery') && fulfillment === 'delivery' && (
+        <>
+          <DeliveryStep
+            kitchen={kitchen}
+            locate={locate}
+            quote={(at) => quote({ items, ...at })}
+            onQuoted={(q) => {
+              setDelivery(q);
+              if (q) setDeliveryError(null);
+            }}
+            onPickup={() => setMode('pickup')}
+            pickupAvailable={fulfillmentOptions.includes('pickup')}
+          />
+          {deliveryError && (
+            <p role="alert" className="text-[13px] text-[var(--danger)]">
+              {deliveryError}
+            </p>
+          )}
+        </>
       )}
       <p className="text-[12.5px] text-ink-2">We use your details only to prepare and hand over your order.</p>
       <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-forest text-[15px] font-semibold whitespace-nowrap text-white disabled:opacity-70">

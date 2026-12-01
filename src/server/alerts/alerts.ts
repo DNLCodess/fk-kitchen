@@ -4,7 +4,17 @@ import { enqueueJob } from '@/server/jobs/queue';
 import { ResendSender } from './resend';
 import type { AlertSender } from './sender';
 
-export type AlertKind = 'amount_mismatch' | 'dispute' | 'dead_job' | 'refund_failed';
+export type AlertKind =
+  | 'amount_mismatch'
+  | 'dispute'
+  | 'dead_job'
+  | 'refund_failed'
+  | 'delivery_down'
+  | 'delivery_booking_failed'
+  | 'delivery_price_changed'
+  | 'delivery_failed'
+  | 'rider_cancelled'
+  | 'delivery_stale';
 type Details = { ref?: string; detail: string };
 
 /** Queue an owner alert email, once per (kind, id) however often it is raised (NFR-O1). */
@@ -17,6 +27,12 @@ const SUBJECT: Record<AlertKind, (d: Details) => string> = {
   dispute: (d) => `Customer disputed the payment for ${d.ref ?? 'an order'}`,
   refund_failed: (d) => `A refund failed${d.ref ? ` for ${d.ref}` : ''}`,
   dead_job: () => 'A background task stopped retrying',
+  delivery_down: () => 'Delivery prices are failing (consider your own rider)',
+  delivery_booking_failed: (d) => `Couldn't book a rider${d.ref ? ` for ${d.ref}` : ''}`,
+  delivery_price_changed: (d) => `Delivery price changed${d.ref ? ` for ${d.ref}` : ''}: the customer must choose`,
+  delivery_failed: (d) => `Delivery failed${d.ref ? ` for ${d.ref}` : ''}`,
+  rider_cancelled: (d) => `The rider cancelled${d.ref ? ` on ${d.ref}` : ''}`,
+  delivery_stale: (d) => `No rider update for 15 minutes${d.ref ? ` on ${d.ref}` : ''}`,
 };
 
 function sender(): AlertSender {

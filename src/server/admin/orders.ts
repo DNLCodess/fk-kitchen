@@ -4,9 +4,12 @@ import { ConflictError, InvalidTransitionError } from '@/lib/errors';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { lagosDateAt } from '@/lib/time';
 import type { Fulfillment, OrderStatus } from '@/server/orders/state-machine';
+import type { StoreSettings } from '@/server/catalog/types';
+import { cancelBookedDelivery, enqueueBooking } from '@/server/delivery/booking';
+import type { DeliveryProvider, NormalizedStatus } from '@/server/delivery/types';
 import { transitionOrder } from '@/server/orders/transition';
 import type { RefundFault } from '@/server/payments/refund-amount';
-import { checkRefund, requestRefund } from '@/server/payments/refunds';
+import { checkRefund, refundTopUps, requestRefund } from '@/server/payments/refunds';
 
 export type BoardOrder = {
   id: string;
@@ -22,9 +25,14 @@ export type BoardOrder = {
   customerPhone: string;
   attention: string | null;
   attentionNote: string | null;
+  /** The current delivery attempt (FR-25), or null for pickup / not booked yet. */
+  delivery: { status: NormalizedStatus; riderName: string | null; riderPhone: string | null; provider: string; eta: string | null } | null;
 };
 
 export type OrderDetail = BoardOrder & {
+  /** Typed address, pin and rider notes (owner sees both, E8). */
+  dropoff: { address: string; lat: number | null; lng: number | null; notes: string | null } | null;
+  trackingUrl: string | null;
   email: string | null;
   events: { to: OrderStatus; at: string; actor: string }[];
   payment: { status: string; channel: string | null; paidAt: string | null; reference: string } | null;
@@ -35,7 +43,7 @@ export type OrderDetail = BoardOrder & {
 const ACTIVE: OrderStatus[] = ['paid', 'preparing', 'ready', 'out_for_delivery'];
 const DONE: OrderStatus[] = ['picked_up', 'delivered', 'cancelled'];
 const COLUMNS =
-  'id, public_ref, status, version, fulfillment, created_at, paid_at, total_kobo, customer_name, customer_phone, attention, attention_note, order_items(name_snapshot, quantity)';
+  'id, public_ref, status, version, fulfillment, created_at, paid_at, total_kobo, customer_name, customer_phone, attention, attention_note, order_items(name_snapshot, quantity), deliveries(status, rider_name, rider_phone, provider, eta, tracking_url, created_at)';
 
 type Row = {
   id: string;
@@ -51,6 +59,13 @@ type Row = {
   attention: string | null;
   attention_note: string | null;
   order_items: { name_snapshot: string; quantity: number }[];
+  deliveries: { status: NormalizedStatus; rider_name: string | null; rider_phone: string | null; provider: string; eta: string | null; tracking_url: string | null; created_at: string }[];
+};
+
+/** The newest delivery attempt: an active one if there is one. */
+const currentDelivery = (r: Row) => {
+  const sorted = [...(r.deliveries ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return sorted.find((d) => d.status !== 'failed' && d.status !== 'cancelled') ?? sorted[0] ?? null;
 };
 
 const toBoardOrder = (r: Row): BoardOrder => ({
@@ -67,6 +82,10 @@ const toBoardOrder = (r: Row): BoardOrder => ({
   customerPhone: r.customer_phone,
   attention: r.attention,
   attentionNote: r.attention_note,
+  delivery: (() => {
+    const d = r.fulfillment === 'delivery' ? currentDelivery(r) : null;
+    return d ? { status: d.status, riderName: d.rider_name, riderPhone: d.rider_phone, provider: d.provider, eta: d.eta } : null;
+  })(),
 });
 
 /** The live board: this environment's paid-and-later orders, oldest first, plus today's finished ones. */
@@ -101,13 +120,15 @@ export async function loadOrderDetail(id: string): Promise<OrderDetail | null> {
   const db = createAdminClient();
   const { data } = await db
     .from('orders')
-    .select(`${COLUMNS}, customer_email, processing_fee_kobo, env, order_events(to_status, created_at, actor), payments(id, kind, status, channel, paid_at, reference, refunds(amount_kobo, status, fault, created_at))`)
+    .select(`${COLUMNS}, customer_email, processing_fee_kobo, env, delivery_address, delivery_lat, delivery_lng, delivery_notes, order_events(to_status, created_at, actor), payments(id, kind, status, channel, paid_at, reference, refunds(amount_kobo, status, fault, created_at))`)
     .eq('id', id)
     .maybeSingle();
   if (!data || data.env !== serverEnv().appEnv) return null;
   const pay = data.payments.find((p) => p.kind === 'order') ?? null;
   return {
     ...toBoardOrder(data as unknown as Row),
+    dropoff: data.delivery_address ? { address: data.delivery_address, lat: data.delivery_lat, lng: data.delivery_lng, notes: data.delivery_notes } : null,
+    trackingUrl: currentDelivery(data as unknown as Row)?.tracking_url ?? null,
     email: data.customer_email,
     processingFeeKobo: Number(data.processing_fee_kobo),
     events: [...data.order_events]
@@ -126,6 +147,7 @@ export async function advanceOrder(
   to: OrderStatus,
   expectedVersion: number,
   ownerId: string,
+  actor = `owner:${ownerId}`,
 ): Promise<{ ok: true; version: number } | { ok: false; error: 'CONFLICT' | 'INVALID' }> {
   const db = createAdminClient();
   const { data: o } = await db.from('orders').select('status, fulfillment, env').eq('id', id).maybeSingle();
@@ -136,9 +158,19 @@ export async function advanceOrder(
       from: o.status,
       to,
       expectedVersion,
-      actor: `owner:${ownerId}`,
+      actor,
       fulfillment: o.fulfillment,
     });
+    // Own-rider deliveries: the owner's taps are the rider's progress.
+    if (o.fulfillment === 'delivery' && (to === 'out_for_delivery' || to === 'delivered')) {
+      const status = to === 'delivered' ? 'delivered' : 'picked_up';
+      await db
+        .from('deliveries')
+        .update({ status, status_rank: to === 'delivered' ? 4 : 3, last_status_at: new Date().toISOString() })
+        .eq('order_id', id)
+        .eq('provider', 'manual')
+        .not('status', 'in', '(failed,cancelled,delivered)');
+    }
     return { ok: true, version: r.version };
   } catch (e) {
     if (e instanceof ConflictError) return { ok: false, error: 'CONFLICT' };
@@ -154,7 +186,7 @@ export async function advanceOrder(
 /** Clear a Needs-attention flag, keeping an audit event (spec §8.1: attention is orthogonal to status). */
 export async function resolveAttention(id: string, action: 'dismiss' | 'cook', ownerId: string): Promise<{ ok: boolean }> {
   const db = createAdminClient();
-  const { data: o } = await db.from('orders').select('status, attention, env').eq('id', id).maybeSingle();
+  const { data: o } = await db.from('orders').select('status, attention, env, fulfillment').eq('id', id).maybeSingle();
   if (!o || o.env !== serverEnv().appEnv || !o.attention) return { ok: false };
   if (action === 'cook' && o.attention !== 'late_payment') return { ok: false };
   const { data: cleared } = await db
@@ -171,6 +203,8 @@ export async function resolveAttention(id: string, action: 'dismiss' | 'cook', o
     actor: `owner:${ownerId}`,
     data: { attention_resolved: o.attention, action },
   });
+  // A late payment the owner chose to cook gets its rider now (E16: "normal flow plus booking").
+  if (action === 'cook' && o.fulfillment === 'delivery') await enqueueBooking(id);
   return { ok: true };
 }
 
@@ -185,15 +219,21 @@ export async function cancelOrder(input: {
   amountKobo: number;
   reason: string;
   ownerId: string;
-}): Promise<{ ok: true } | { ok: false; error: 'CONFLICT' | 'INVALID' | 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' }> {
+  /** Who cancelled, for the order history; defaults to the owner. */
+  actor?: string;
+},
+  deps: { settings?: StoreSettings; providerFor?: (id: string) => DeliveryProvider | null } = {},
+): Promise<{ ok: true } | { ok: false; error: 'CONFLICT' | 'INVALID' | 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' }> {
   if (!FAULTS.includes(input.fault) || !Number.isInteger(input.amountKobo) || input.amountKobo < 0) return { ok: false, error: 'INVALID' };
   // Check the refund first: a cancel must never leave the customer without the refund they're owed.
   if (input.amountKobo > 0) {
     const check = await checkRefund(input.orderId, input.amountKobo);
     if (!check.ok) return check;
   }
-  const moved = await advanceOrder(input.orderId, 'cancelled', input.expectedVersion, input.ownerId);
+  const moved = await advanceOrder(input.orderId, 'cancelled', input.expectedVersion, input.ownerId, input.actor);
   if (!moved.ok) return moved;
+  // E30: a booked rider is cancelled with the company; its fee is the kitchen's.
+  await cancelBookedDelivery(input.orderId, deps);
   if (input.amountKobo === 0) return { ok: true };
   const refund = await requestRefund({
     orderId: input.orderId,
@@ -201,8 +241,11 @@ export async function cancelOrder(input: {
     fault: input.fault,
     reason: input.reason,
     ownerId: input.ownerId,
+    actor: input.actor,
   });
   if (!refund.ok) await flagRefundProblem(input.orderId);
+  // Delivery top-ups go back too (review I5).
+  await refundTopUps(input.orderId, { reason: input.reason, ownerId: input.ownerId, actor: input.actor });
   return refund.ok ? { ok: true } : refund;
 }
 

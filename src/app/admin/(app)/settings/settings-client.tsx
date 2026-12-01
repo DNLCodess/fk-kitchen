@@ -1,16 +1,39 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { DeliverySettings } from '@/components/admin/delivery-settings';
 import { SettingsForm, type SettingsValues } from '@/components/admin/settings-form';
-import { saveSettingsAction } from './actions';
+import { saveDeliveryAction, saveSettingsAction, setDeliveryAction } from './actions';
 
 const FIELD_NAMES: Record<string, string> = { closeTime: 'closing time', kitchenPhone: 'WhatsApp number', prepBufferMin: 'ready time', deliveryRadiusKm: 'delivery radius' };
 
-export function SettingsClient({ initial }: { initial: SettingsValues }) {
+export function SettingsClient({
+  initial,
+  delivery,
+  companyConnected,
+}: {
+  initial: SettingsValues;
+  delivery: React.ComponentProps<typeof DeliverySettings>['initial'];
+  companyConnected: boolean;
+}) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return (
     <>
+      <div className="mb-6">
+        <DeliverySettings
+          initial={delivery}
+          companyConnected={companyConnected}
+          onToggle={async (on) => {
+            const r = await setDeliveryAction(on);
+            return { ok: r.ok };
+          }}
+          onSave={async (v) => {
+            const r = await saveDeliveryAction(v);
+            return r.ok ? { ok: true } : { ok: false, fields: 'fields' in r ? r.fields : [] };
+          }}
+        />
+      </div>
       {msg?.ok && <p role="status" className="mb-4 rounded-2xl bg-[var(--ok-tint)] px-4 py-3 text-[17px] text-[var(--ok)]">{msg.text}</p>}
       <SettingsForm
         initial={initial}
