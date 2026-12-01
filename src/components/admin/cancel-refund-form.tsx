@@ -19,10 +19,13 @@ export function CancelRefundForm({
   order,
   onSubmit,
   busy = false,
+  mode = 'cancel',
 }: {
   order: { id: string; ref: string; version: number; totalKobo: number; processingFeeKobo: number; refundedKobo: number };
   onSubmit: (s: CancelSubmit) => void;
   busy?: boolean;
+  /** 'refund': the order is already cancelled; only refund it. */
+  mode?: 'cancel' | 'refund';
 }) {
   const [fault, setFault] = useState<RefundFault>('kitchen');
   const max = computeRefundAmount(order, fault, order.refundedKobo);
@@ -89,7 +92,11 @@ export function CancelRefundForm({
           disabled={!valid || busy}
           className="mx-auto block h-14 w-full max-w-xl rounded-2xl bg-[var(--danger)] text-[17px] font-semibold whitespace-nowrap text-white disabled:opacity-50"
         >
-          {kobo > 0 ? `Cancel and refund ${formatNaira(valid ? kobo : 0)}` : 'Cancel without refund'}
+          {mode === 'refund'
+            ? `Refund ${formatNaira(valid ? kobo : 0)}`
+            : kobo > 0
+              ? `Cancel and refund ${formatNaira(valid ? kobo : 0)}`
+              : 'Cancel without refund'}
         </button>
       </div>
     </form>

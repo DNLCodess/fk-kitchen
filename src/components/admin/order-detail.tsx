@@ -24,6 +24,8 @@ export function OrderDetailView({
   busy?: boolean;
 }) {
   const next = nextAction(order);
+  const refunded = order.refunds.filter((r) => r.status !== 'failed').reduce((s, r) => s + r.amountKobo, 0);
+  const canRefund = order.status === 'cancelled' && order.payment?.status === 'success' && refunded < order.totalKobo;
   const wa = whatsappLink(order.customerPhone, `Hello ${order.customerName}, this is FK Kitchen about order ${order.ref}.`);
   return (
     <div className="space-y-6 pb-44">
@@ -108,6 +110,11 @@ export function OrderDetailView({
             <button type="button" disabled={busy} onClick={() => onAdvance(next.to, order.version)} className={`${btn} bg-forest text-white disabled:opacity-70`}>
               {next.label}
             </button>
+          )}
+          {canRefund && (
+            <Link href={`/admin/orders/${order.id}/refund`} className={`${btn} bg-forest text-white`}>
+              Refund
+            </Link>
           )}
           {CANCELLABLE.includes(order.status) && (
             <Link href={`/admin/orders/${order.id}/cancel`} className={`${btn} flex-[0_1_160px] border-[1.5px] border-line text-ink`}>

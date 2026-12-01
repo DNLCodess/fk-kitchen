@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'vitest';
-import { advanceOrder, cancelOrder, loadBoard, loadOrderDetail, resolveAttention } from '@/server/admin/orders';
+import { advanceOrder, cancelOrder, loadBoard, loadOrderDetail, refundOrder, resolveAttention } from '@/server/admin/orders';
 import { adminClient, deleteTestOrders, seedOrder } from './clients';
 
 const db = adminClient();
@@ -93,5 +93,25 @@ describe('owner order services', () => {
     const ids = attention.map((o) => o.id);
     expect(ids).toContain(mismatch);
     expect(ids).toContain(refundFailed);
+  });
+
+  test('a refund that cannot succeed leaves the order uncancelled', async () => {
+    const id = await order('paid'); // no successful payment → NOT_PAID
+    expect(await cancelOrder({ orderId: id, expectedVersion: 1, fault: 'kitchen', amountKobo: 1000, reason: 'x', ownerId: 'o1' })).toEqual({ ok: false, error: 'NOT_PAID' });
+    expect((await db.from('orders').select('status').eq('id', id).single()).data!.status).toBe('paid');
+  });
+
+  test('a cancelled order can be refunded on its own afterwards', async () => {
+    const id = await order('paid');
+    await db.from('payments').insert({ order_id: id, reference: `ref-${id}`, amount_kobo: 91371, status: 'success' });
+    expect(await cancelOrder({ orderId: id, expectedVersion: 1, fault: 'kitchen', amountKobo: 0, reason: 'x', ownerId: 'o1' })).toEqual({ ok: true });
+    expect(await refundOrder({ orderId: id, fault: 'kitchen', amountKobo: 91371, reason: 'refund later', ownerId: 'o1' })).toMatchObject({ ok: true });
+    await db.from('jobs').delete().like('dedupe_key', 'refund:%').eq('env', 'local');
+  });
+
+  test('an invalid fault is rejected before anything changes', async () => {
+    const id = await order('paid');
+    expect(await cancelOrder({ orderId: id, expectedVersion: 1, fault: 'whoever' as never, amountKobo: 0, reason: 'x', ownerId: 'o1' })).toEqual({ ok: false, error: 'INVALID' });
+    expect((await db.from('orders').select('status').eq('id', id).single()).data!.status).toBe('paid');
   });
 });

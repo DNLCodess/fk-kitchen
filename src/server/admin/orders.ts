@@ -6,7 +6,7 @@ import { lagosDateAt } from '@/lib/time';
 import type { Fulfillment, OrderStatus } from '@/server/orders/state-machine';
 import { transitionOrder } from '@/server/orders/transition';
 import type { RefundFault } from '@/server/payments/refund-amount';
-import { requestRefund } from '@/server/payments/refunds';
+import { checkRefund, requestRefund } from '@/server/payments/refunds';
 
 export type BoardOrder = {
   id: string;
@@ -186,9 +186,15 @@ export async function cancelOrder(input: {
   reason: string;
   ownerId: string;
 }): Promise<{ ok: true } | { ok: false; error: 'CONFLICT' | 'INVALID' | 'NOTHING_TO_REFUND' | 'EXCEEDS_PAID' | 'NOT_PAID' }> {
+  if (!FAULTS.includes(input.fault) || !Number.isInteger(input.amountKobo) || input.amountKobo < 0) return { ok: false, error: 'INVALID' };
+  // Check the refund first: a cancel must never leave the customer without the refund they're owed.
+  if (input.amountKobo > 0) {
+    const check = await checkRefund(input.orderId, input.amountKobo);
+    if (!check.ok) return check;
+  }
   const moved = await advanceOrder(input.orderId, 'cancelled', input.expectedVersion, input.ownerId);
   if (!moved.ok) return moved;
-  if (input.amountKobo <= 0) return { ok: true };
+  if (input.amountKobo === 0) return { ok: true };
   const refund = await requestRefund({
     orderId: input.orderId,
     amountKobo: input.amountKobo,
@@ -196,5 +202,27 @@ export async function cancelOrder(input: {
     reason: input.reason,
     ownerId: input.ownerId,
   });
+  if (!refund.ok) await flagRefundProblem(input.orderId);
   return refund.ok ? { ok: true } : refund;
+}
+
+const FAULTS: RefundFault[] = ['customer', 'kitchen', 'provider'];
+
+async function flagRefundProblem(orderId: string) {
+  await createAdminClient()
+    .from('orders')
+    .update({ attention: 'refund_failed', attention_note: 'The order was cancelled but the refund was not recorded. Refund it from the order.' })
+    .eq('id', orderId);
+}
+
+/** Refund an order that is already cancelled (e.g. after a refund failed or was skipped). */
+export async function refundOrder(input: { orderId: string; fault: RefundFault; amountKobo: number; reason: string; ownerId: string }) {
+  if (!FAULTS.includes(input.fault)) return { ok: false as const, error: 'INVALID' as const };
+  const { data: o } = await createAdminClient().from('orders').select('status, env, attention').eq('id', input.orderId).maybeSingle();
+  if (!o || o.env !== serverEnv().appEnv || o.status !== 'cancelled') return { ok: false as const, error: 'INVALID' as const };
+  const r = await requestRefund(input);
+  if (r.ok && o.attention === 'refund_failed') {
+    await createAdminClient().from('orders').update({ attention: null, attention_note: null }).eq('id', input.orderId);
+  }
+  return r;
 }

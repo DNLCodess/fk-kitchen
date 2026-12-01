@@ -1,7 +1,7 @@
 'use server';
 
 import { withOwner } from '@/server/auth/owner';
-import { advanceOrder, cancelOrder, loadBoard, resolveAttention } from '@/server/admin/orders';
+import { advanceOrder, cancelOrder, loadBoard, refundOrder, resolveAttention } from '@/server/admin/orders';
 import type { RefundFault } from '@/server/payments/refund-amount';
 import { setAcceptingOrders } from '@/server/admin/settings';
 import type { OrderStatus } from '@/server/orders/state-machine';
@@ -21,4 +21,8 @@ export const setAcceptingAction = withOwner(async (_owner, on: boolean) => setAc
 export const cancelAction = withOwner(
   async (owner, id: string, expectedVersion: number, fault: RefundFault, amountKobo: number, reason: string) =>
     cancelOrder({ orderId: id, expectedVersion, fault, amountKobo, reason, ownerId: owner.userId }),
+);
+
+export const refundAction = withOwner(async (owner, id: string, fault: RefundFault, amountKobo: number, reason: string) =>
+  refundOrder({ orderId: id, fault, amountKobo, reason, ownerId: owner.userId }),
 );

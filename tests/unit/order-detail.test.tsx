@@ -52,3 +52,13 @@ test('a flagged order can be dismissed, and a late payment can be cooked', () =>
   fireEvent.click(screen.getByRole('button', { name: 'Mark as handled' }));
   expect(onResolve).toHaveBeenCalledWith('dismiss');
 });
+
+test('a cancelled order with money left to refund offers Refund', () => {
+  render(<OrderDetailView order={detail({ status: 'cancelled', refunds: [] })} onAdvance={vi.fn()} />);
+  expect(screen.getByRole('link', { name: 'Refund' }).getAttribute('href')).toBe('/admin/orders/o1/refund');
+});
+
+test('a fully refunded order does not offer Refund', () => {
+  render(<OrderDetailView order={detail({ status: 'cancelled', refunds: [{ amountKobo: 274113, status: 'processed', fault: 'kitchen', createdAt: 'x' }] })} onAdvance={vi.fn()} />);
+  expect(screen.queryByRole('link', { name: 'Refund' })).toBeNull();
+});

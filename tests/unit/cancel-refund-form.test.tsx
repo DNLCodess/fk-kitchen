@@ -30,3 +30,10 @@ test('the confirm button states the amount and submits it in kobo', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Cancel and refund ₦2,000' }));
   expect(onSubmit).toHaveBeenCalledWith({ fault: 'customer', amountKobo: 200000, reason: 'Customer asked to cancel' });
 });
+
+test('refund-only mode (for an already cancelled order) says Refund, not Cancel', () => {
+  const onSubmit = vi.fn();
+  render(<CancelRefundForm order={{ ...order, refundedKobo: 0 }} onSubmit={onSubmit} mode="refund" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Refund ₦2,741.13' }));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ fault: 'kitchen', amountKobo: 274113 }));
+});

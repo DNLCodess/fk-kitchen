@@ -13,18 +13,26 @@ export type RefundOutcome = { ok: true; refundId: string } | { ok: false; error:
  * Record a refund and queue it for Paystack (FR-15). The database trigger locks the payment, so
  * two quick taps can never refund more than was paid (the second gets EXCEEDS_PAID).
  */
-export async function requestRefund(input: RefundRequest): Promise<RefundOutcome> {
-  if (!Number.isInteger(input.amountKobo) || input.amountKobo <= 0) return { ok: false, error: 'NOTHING_TO_REFUND' };
-  const db = createAdminClient();
-  const { data: pay } = await db
+/** Would this refund be accepted right now? (Checked before cancelling, so a cancel never strands a refund.) */
+export async function checkRefund(orderId: string, amountKobo: number): Promise<{ ok: true; paymentId: string } | Extract<RefundOutcome, { ok: false }>> {
+  if (!Number.isInteger(amountKobo) || amountKobo <= 0) return { ok: false, error: 'NOTHING_TO_REFUND' };
+  const { data: pay } = await createAdminClient()
     .from('payments')
     .select('id, amount_kobo, status, refunds(amount_kobo, status)')
-    .eq('order_id', input.orderId)
+    .eq('order_id', orderId)
     .eq('kind', 'order')
     .maybeSingle();
   if (!pay || pay.status !== 'success') return { ok: false, error: 'NOT_PAID' };
   const refunded = pay.refunds.filter((r) => r.status !== 'failed').reduce((s, r) => s + Number(r.amount_kobo), 0);
-  if (input.amountKobo > Number(pay.amount_kobo) - refunded) return { ok: false, error: 'EXCEEDS_PAID' };
+  if (amountKobo > Number(pay.amount_kobo) - refunded) return { ok: false, error: 'EXCEEDS_PAID' };
+  return { ok: true, paymentId: pay.id };
+}
+
+export async function requestRefund(input: RefundRequest): Promise<RefundOutcome> {
+  const check = await checkRefund(input.orderId, input.amountKobo);
+  if (!check.ok) return check;
+  const db = createAdminClient();
+  const pay = { id: check.paymentId };
 
   const { data: refund, error } = await db
     .from('refunds')
