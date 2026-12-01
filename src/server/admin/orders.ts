@@ -1,0 +1,168 @@
+import 'server-only';
+import { serverEnv } from '@/lib/env';
+import { ConflictError, InvalidTransitionError } from '@/lib/errors';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { lagosDateAt } from '@/lib/time';
+import type { Fulfillment, OrderStatus } from '@/server/orders/state-machine';
+import { transitionOrder } from '@/server/orders/transition';
+
+export type BoardOrder = {
+  id: string;
+  ref: string;
+  status: OrderStatus;
+  version: number;
+  fulfillment: Fulfillment;
+  createdAt: string;
+  paidAt: string | null;
+  items: { name: string; qty: number }[];
+  totalKobo: number;
+  customerName: string;
+  customerPhone: string;
+  attention: string | null;
+  attentionNote: string | null;
+};
+
+export type OrderDetail = BoardOrder & {
+  email: string | null;
+  events: { to: OrderStatus; at: string; actor: string }[];
+  payment: { status: string; channel: string | null; paidAt: string | null; reference: string } | null;
+  refunds: { amountKobo: number; status: string; fault: string; createdAt: string }[];
+  processingFeeKobo: number;
+};
+
+const ACTIVE: OrderStatus[] = ['paid', 'preparing', 'ready', 'out_for_delivery'];
+const DONE: OrderStatus[] = ['picked_up', 'delivered', 'cancelled'];
+const COLUMNS =
+  'id, public_ref, status, version, fulfillment, created_at, paid_at, total_kobo, customer_name, customer_phone, attention, attention_note, order_items(name_snapshot, quantity)';
+
+type Row = {
+  id: string;
+  public_ref: string;
+  status: OrderStatus;
+  version: number;
+  fulfillment: Fulfillment;
+  created_at: string;
+  paid_at: string | null;
+  total_kobo: number;
+  customer_name: string;
+  customer_phone: string;
+  attention: string | null;
+  attention_note: string | null;
+  order_items: { name_snapshot: string; quantity: number }[];
+};
+
+const toBoardOrder = (r: Row): BoardOrder => ({
+  id: r.id,
+  ref: r.public_ref,
+  status: r.status,
+  version: r.version,
+  fulfillment: r.fulfillment,
+  createdAt: r.created_at,
+  paidAt: r.paid_at,
+  items: r.order_items.map((i) => ({ name: i.name_snapshot, qty: i.quantity })),
+  totalKobo: Number(r.total_kobo),
+  customerName: r.customer_name,
+  customerPhone: r.customer_phone,
+  attention: r.attention,
+  attentionNote: r.attention_note,
+});
+
+/** The live board: this environment's paid-and-later orders, oldest first, plus today's finished ones. */
+export async function loadBoard(now = new Date()): Promise<{ orders: BoardOrder[]; doneToday: BoardOrder[] }> {
+  const db = createAdminClient();
+  const env = serverEnv().appEnv;
+  const [active, done] = await Promise.all([
+    db.from('orders').select(COLUMNS).eq('env', env).in('status', ACTIVE).order('paid_at', { ascending: true }),
+    db
+      .from('orders')
+      .select(COLUMNS)
+      .eq('env', env)
+      .in('status', DONE)
+      .gte('updated_at', lagosDateAt(now, '00:00').toISOString())
+      .order('updated_at', { ascending: false }),
+  ]);
+  if (active.error) throw new Error(`board: ${active.error.message}`);
+  if (done.error) throw new Error(`board: ${done.error.message}`);
+  // Cancelled orders that never got paid (e.g. expired) don't belong on the board.
+  return {
+    orders: (active.data as Row[]).map(toBoardOrder),
+    doneToday: (done.data as Row[]).filter((r) => r.paid_at).map(toBoardOrder),
+  };
+}
+
+export async function loadOrderDetail(id: string): Promise<OrderDetail | null> {
+  const db = createAdminClient();
+  const { data } = await db
+    .from('orders')
+    .select(`${COLUMNS}, customer_email, processing_fee_kobo, env, order_events(to_status, created_at, actor), payments(id, kind, status, channel, paid_at, reference, refunds(amount_kobo, status, fault, created_at))`)
+    .eq('id', id)
+    .maybeSingle();
+  if (!data || data.env !== serverEnv().appEnv) return null;
+  const pay = data.payments.find((p) => p.kind === 'order') ?? null;
+  return {
+    ...toBoardOrder(data as unknown as Row),
+    email: data.customer_email,
+    processingFeeKobo: Number(data.processing_fee_kobo),
+    events: [...data.order_events]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((e) => ({ to: e.to_status as OrderStatus, at: e.created_at, actor: e.actor })),
+    payment: pay ? { status: pay.status, channel: pay.channel, paidAt: pay.paid_at, reference: pay.reference } : null,
+    refunds: data.payments.flatMap((p) =>
+      p.refunds.map((r) => ({ amountKobo: Number(r.amount_kobo), status: r.status, fault: r.fault, createdAt: r.created_at })),
+    ),
+  };
+}
+
+/** One-tap move by the owner. A stale version (another device acted first) is a CONFLICT, never a crash (E33). */
+export async function advanceOrder(
+  id: string,
+  to: OrderStatus,
+  expectedVersion: number,
+  ownerId: string,
+): Promise<{ ok: true; version: number } | { ok: false; error: 'CONFLICT' | 'INVALID' }> {
+  const db = createAdminClient();
+  const { data: o } = await db.from('orders').select('status, fulfillment, env').eq('id', id).maybeSingle();
+  if (!o || o.env !== serverEnv().appEnv) return { ok: false, error: 'INVALID' };
+  try {
+    const r = await transitionOrder(db, {
+      orderId: id,
+      from: o.status,
+      to,
+      expectedVersion,
+      actor: `owner:${ownerId}`,
+      fulfillment: o.fulfillment,
+    });
+    return { ok: true, version: r.version };
+  } catch (e) {
+    if (e instanceof ConflictError) return { ok: false, error: 'CONFLICT' };
+    if (e instanceof InvalidTransitionError) {
+      // The order may have moved on another device, making this move look invalid from here.
+      const { data: now } = await db.from('orders').select('version').eq('id', id).single();
+      return { ok: false, error: now && now.version !== expectedVersion ? 'CONFLICT' : 'INVALID' };
+    }
+    throw e;
+  }
+}
+
+/** Clear a Needs-attention flag, keeping an audit event (spec §8.1: attention is orthogonal to status). */
+export async function resolveAttention(id: string, action: 'dismiss' | 'cook', ownerId: string): Promise<{ ok: boolean }> {
+  const db = createAdminClient();
+  const { data: o } = await db.from('orders').select('status, attention, env').eq('id', id).maybeSingle();
+  if (!o || o.env !== serverEnv().appEnv || !o.attention) return { ok: false };
+  if (action === 'cook' && o.attention !== 'late_payment') return { ok: false };
+  const { data: cleared } = await db
+    .from('orders')
+    .update({ attention: null, attention_note: null })
+    .eq('id', id)
+    .eq('attention', o.attention)
+    .select('id');
+  if (!cleared?.length) return { ok: false };
+  await db.from('order_events').insert({
+    order_id: id,
+    from_status: o.status,
+    to_status: o.status,
+    actor: `owner:${ownerId}`,
+    data: { attention_resolved: o.attention, action },
+  });
+  return { ok: true };
+}
