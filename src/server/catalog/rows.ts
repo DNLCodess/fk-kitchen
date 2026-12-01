@@ -53,6 +53,7 @@ export const settingsRow = z
     kitchen_lat: z.number().nullable(),
     kitchen_lng: z.number().nullable(),
     kitchen_phone: z.string(),
+    closed_message: z.string().nullable().optional(),
   })
   .transform(
     (r): StoreSettings => ({
@@ -69,5 +70,6 @@ export const settingsRow = z
       kitchenLat: r.kitchen_lat,
       kitchenLng: r.kitchen_lng,
       kitchenPhone: r.kitchen_phone,
+      closedMessage: r.closed_message ?? null,
     }),
   );

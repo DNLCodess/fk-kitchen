@@ -32,6 +32,7 @@ async function Home() {
         prepMinutes={settings.prepBufferMin}
         heroImage={null}
         deliveryEnabled={settings.deliveryEnabled}
+        ownerMessage={settings.closedMessage}
       />
       <main id="menu" className="mx-auto w-full max-w-6xl pb-28">
         <div className="px-4 pt-6 md:px-10">

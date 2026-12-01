@@ -590,6 +590,7 @@ export type Database = {
       }
       store_settings: {
         Row: {
+          closed_message: string | null
           accepting_orders: boolean
           close_time: string
           delivery_enabled: boolean
@@ -611,6 +612,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          closed_message?: string | null
           accepting_orders?: boolean
           close_time?: string
           delivery_enabled?: boolean
@@ -632,6 +634,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          closed_message?: string | null
           accepting_orders?: boolean
           close_time?: string
           delivery_enabled?: boolean

@@ -29,4 +29,6 @@ export type StoreSettings = StoreHoursSettings & {
   kitchenLat: number | null;
   kitchenLng: number | null;
   kitchenPhone: string;
+  /** Shown while ordering is switched off (E36). */
+  closedMessage?: string | null;
 };
