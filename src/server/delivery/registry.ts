@@ -1,6 +1,7 @@
 import 'server-only';
 import { serverEnv } from '@/lib/env';
 import type { StoreSettings } from '@/server/catalog/types';
+import { ManualDeliveryProvider } from './manual';
 import { MockDeliveryProvider } from './mock';
 import type { DeliveryProvider, Point } from './types';
 
@@ -24,6 +25,7 @@ export function getDeliveryProvider(s: Settings): DeliveryProvider | null {
 export function providerById(id: string, s: Settings): DeliveryProvider | null {
   const kitchen = kitchenPoint(s);
   if (!kitchen) return null;
+  if (id === 'manual') return new ManualDeliveryProvider({ kitchen, bands: s.manualDeliveryBands, radiusKm: s.deliveryRadiusKm, prepBufferMin: s.prepBufferMin });
   // 'test-mock' is the mock under a name the integration tests can find and clean up.
   if ((id === 'mock' || id === 'test-mock') && serverEnv().deliveryProvider === 'mock') return new MockDeliveryProvider({ kitchen, radiusKm: s.deliveryRadiusKm, id });
   return null;

@@ -30,3 +30,7 @@ test('providerById finds the mock under its test id, and nothing unknown', () =>
   expect(providerById('test-mock', settings())?.id).toBe('test-mock');
   expect(providerById('acme', settings())).toBeNull();
 });
+
+test('own-rider mode uses the manual adapter, company or not', () => {
+  expect(getDeliveryProvider(settings({ deliveryMode: 'manual' }))?.id).toBe('manual');
+});
