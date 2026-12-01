@@ -4,6 +4,7 @@ import { sendAlert } from '@/server/alerts/alerts';
 import { processRefund } from '@/server/payments/refunds';
 import { processPaystackEvent } from '@/server/payments/webhook';
 import { bookDelivery, bookingKeptFailing } from '@/server/delivery/booking';
+import { pollDeliveries, processDeliveryEvent } from '@/server/delivery/updates';
 import type { DeadHooks, JobHandlers } from './queue';
 import { purgeOldRows } from './retention';
 
@@ -17,6 +18,8 @@ export function jobHandlers(): JobHandlers {
     process_refund: async (p) => processRefund(p),
     send_alert: async (p) => sendAlert(p),
     book_delivery: async (p) => void (await bookDelivery(p)),
+    process_delivery_event: async (p) => processDeliveryEvent(p),
+    poll_deliveries: async () => pollDeliveries(),
   };
 }
 

@@ -52,7 +52,7 @@ export async function bookDelivery(payload: { orderId?: unknown }, deps: Deps = 
   const cap = Number(d.quoted_fee_kobo); // what the customer has paid for delivery
 
   const existing = await withTimeout(provider.findBooking(order.public_ref), BOOK_TIMEOUT_MS, 'Booking lookup');
-  if (existing) return markBooked(d.id, cap, existing, now, null);
+  if (existing && !(await wasCancelled(order.id, existing.providerRef))) return markBooked(d.id, cap, existing, now, null);
 
   let quote: Quote;
   const { data: q } = order.quote_id
@@ -152,6 +152,12 @@ export async function retryDelivery(orderId: string, ownerId: string, mode: 'pro
 // --- helpers ---
 
 type OrderRow = { id: string; public_ref: string; delivery_fee_kobo: number };
+
+/** A booking the company already cancelled or failed is never revived by the lookup. */
+async function wasCancelled(orderId: string, providerRef: string) {
+  const { data } = await createAdminClient().from('deliveries').select('id').eq('order_id', orderId).eq('provider_ref', providerRef).in('status', ['cancelled', 'failed']).limit(1);
+  return Boolean(data?.length);
+}
 
 async function activeDelivery(orderId: string) {
   const { data } = await createAdminClient()

@@ -8,9 +8,15 @@ type Script = { getQuote?: Error; book?: Error | { feeKobo: number } | 'timeout'
 
 // Shared by every instance in this process, so the job runner, webhooks and the dev page see the
 // same rides (local and preview only; env.ts refuses the mock in production).
-const rides = new Map<string, Ride>();
-let pending: Script = {};
-const SECRET = randomBytes(32).toString('hex');
+// Kept on globalThis: Next can load route handlers and server actions as separate module copies
+// in one process, and they must all see the same rides and secret.
+const shared = ((globalThis as { __fkMockDelivery?: { rides: Map<string, Ride>; pending: Script; secret: string } }).__fkMockDelivery ??= {
+  rides: new Map<string, Ride>(),
+  pending: {},
+  secret: randomBytes(32).toString('hex'),
+});
+const rides = shared.rides;
+const SECRET = shared.secret;
 const QUOTE_TTL_MS = 30 * 60_000;
 
 /** A scriptable stand-in delivery company for development and tests (spec §9.3 `mock`). */
@@ -23,12 +29,12 @@ export class MockDeliveryProvider implements DeliveryProvider {
 
   /** Queue a failure or override for the next call of each kind. */
   script(next: Script) {
-    pending = { ...pending, ...next };
+    Object.assign(shared.pending, next);
   }
 
   static reset() {
     rides.clear();
-    pending = {};
+    shared.pending = {};
   }
   static rides(): Ride[] {
     return [...rides.values()];
@@ -63,15 +69,15 @@ export class MockDeliveryProvider implements DeliveryProvider {
 
   async findBooking(externalRef: string) {
     const r = rides.get(externalRef);
-    return r && r.status !== 'cancelled' ? { providerRef: r.providerRef, bookedFeeKobo: r.feeKobo } : null;
+    return r && r.status !== 'cancelled' && r.status !== 'failed' ? { providerRef: r.providerRef, bookedFeeKobo: r.feeKobo } : null;
   }
 
   async cancel(providerRef: string) {
     const r = byRef(providerRef);
     r.status = 'cancelled';
     r.cancels += 1;
-    const fee = pending.cancelFeeKobo ?? 0;
-    delete pending.cancelFeeKobo;
+    const fee = shared.pending.cancelFeeKobo ?? 0;
+    delete shared.pending.cancelFeeKobo;
     return { cancellationFeeKobo: fee };
   }
 
@@ -96,8 +102,8 @@ export class MockDeliveryProvider implements DeliveryProvider {
 }
 
 function take<K extends 'getQuote' | 'book'>(k: K): Script[K] {
-  const v = pending[k];
-  delete pending[k];
+  const v = shared.pending[k];
+  delete shared.pending[k];
   return v;
 }
 function byRef(providerRef: string): Ride {
