@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { serverEnv } from '@/lib/env';
 import { requireOwner } from '@/server/auth/owner';
 import { loadBoard } from '@/server/admin/orders';
+import { healthCheck } from '@/server/admin/summary';
 import { getStoreSettingsFresh } from '@/server/catalog/fresh';
 import { BoardClient } from './board-client';
 
@@ -17,6 +18,7 @@ export default function OrdersPage() {
 
 async function Orders() {
   await requireOwner();
-  const [initial, settings] = await Promise.all([loadBoard(), getStoreSettingsFresh()]);
-  return <BoardClient initial={initial} accepting={settings.acceptingOrders} env={serverEnv().appEnv} />;
+  const [initial, settings, health] = await Promise.all([loadBoard(), getStoreSettingsFresh(), healthCheck()]);
+  const issue = health.lines.find((l) => !l.ok && !l.text.startsWith('Automatic payment checks have not run yet'))?.text ?? null;
+  return <BoardClient initial={initial} accepting={settings.acceptingOrders} env={serverEnv().appEnv} healthIssue={issue} />;
 }

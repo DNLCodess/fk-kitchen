@@ -29,12 +29,15 @@ export function Board({
   accepting: initialAccepting,
   deps,
   overlay,
+  healthIssue = null,
 }: {
   initial: BoardData;
   accepting: boolean;
   deps: BoardDeps;
   /** Rendered over the board (e.g. sign-in when the session expires) without unmounting it. */
   overlay?: (props: { signedOut: boolean; refresh: () => Promise<void> }) => React.ReactNode;
+  /** First failing line of the system check, if any (§15). */
+  healthIssue?: string | null;
 }) {
   const { data, connection, signedOut, refresh, setSignedOut } = useBoard(initial, deps);
   const [tab, setTab] = useState<OrderStatus>('paid');
@@ -85,6 +88,11 @@ export function Board({
         </button>
       </div>
 
+      {healthIssue && (
+        <Link href="/admin/today" className="mx-3 mt-3 block rounded-2xl bg-[var(--danger-tint)] px-4 py-3 text-[16.5px] font-semibold text-[var(--danger)]">
+          {healthIssue}
+        </Link>
+      )}
       <ShiftBar />
       <NewOrderAlert orders={data.orders} play={deps.play} />
 

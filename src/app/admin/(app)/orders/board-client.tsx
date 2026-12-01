@@ -8,7 +8,7 @@ import type { BoardData } from '@/components/admin/use-board';
 import { createBrowserSupabase } from '@/lib/supabase/browser';
 import { advanceAction, boardAction, setAcceptingAction } from './actions';
 
-export function BoardClient({ initial, accepting, env }: { initial: BoardData; accepting: boolean; env: string }) {
+export function BoardClient({ initial, accepting, env, healthIssue }: { initial: BoardData; accepting: boolean; env: string; healthIssue: string | null }) {
   const deps = useMemo<BoardDeps>(
     () => ({
       fetchBoard: async () => {
@@ -39,6 +39,7 @@ export function BoardClient({ initial, accepting, env }: { initial: BoardData; a
       initial={initial}
       accepting={accepting}
       deps={deps}
+      healthIssue={healthIssue}
       overlay={({ signedOut, refresh }) => (signedOut ? <SessionOverlay signIn={signInInlineAction} refresh={refresh} /> : null)}
     />
   );

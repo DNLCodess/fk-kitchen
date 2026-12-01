@@ -70,3 +70,9 @@ test('the taking-orders switch calls setAccepting', async () => {
   fireEvent.click(screen.getByRole('switch', { name: 'Taking orders' }));
   await waitFor(() => expect(d.setAccepting).toHaveBeenCalledWith(false));
 });
+
+test('a system problem shows a banner linking to Today', () => {
+  render(<Board initial={initial} accepting deps={deps().d} healthIssue="2 background tasks failed. Check them or contact your developer." />);
+  const link = screen.getByRole('link', { name: /2 background tasks failed/ });
+  expect(link.getAttribute('href')).toBe('/admin/today');
+});
