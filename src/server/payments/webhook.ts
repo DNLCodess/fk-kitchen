@@ -1,6 +1,7 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { enqueueJob } from '@/server/jobs/queue';
+import { raiseAlert } from '@/server/alerts/alerts';
 import { applyVerification } from './confirm';
 import { getPaystackClient, paystackWebhookSecret } from './paystack';
 import { verifyPaystackSignature } from './paystack/signature';
@@ -63,10 +64,10 @@ export async function processPaystackEvent(payload: Record<string, unknown>): Pr
         if (reference) {
           const { data: pay } = await db.from('payments').select('order_id').eq('reference', reference).maybeSingle();
           if (pay) {
-            await db
-              .from('orders')
-              .update({ attention: 'dispute', attention_note: 'The customer opened a dispute with their bank. Respond in the Paystack dashboard.' })
-              .eq('id', pay.order_id);
+            const note = 'The customer opened a dispute with their bank. Respond in the Paystack dashboard.';
+            await db.from('orders').update({ attention: 'dispute', attention_note: note }).eq('id', pay.order_id);
+            const { data: o } = await db.from('orders').select('public_ref').eq('id', pay.order_id).single();
+            await raiseAlert('dispute', pay.order_id, { ref: o?.public_ref, detail: note });
           }
         }
         break;

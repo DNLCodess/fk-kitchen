@@ -1,5 +1,6 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { raiseAlert } from '@/server/alerts/alerts';
 import { enqueueJob } from '@/server/jobs/queue';
 import { getPaystackClient } from './paystack';
 import type { PaystackClient } from './paystack/types';
@@ -64,5 +65,6 @@ export async function processRefund(payload: Record<string, unknown>, paystack: 
       .from('orders')
       .update({ attention: 'refund_failed', attention_note: 'Paystack could not process the refund. Retry it from the order.' })
       .eq('id', pay.order_id);
+    await raiseAlert('refund_failed', refund.id, { detail: `Paystack could not refund ₦${Number(refund.amount_kobo) / 100}. Retry it from the order.` });
   }
 }

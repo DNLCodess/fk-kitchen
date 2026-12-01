@@ -1,6 +1,7 @@
 import 'server-only';
 import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { raiseAlert } from '@/server/alerts/alerts';
 import { jobHandlers } from './handlers';
 import { nextRunDelaySec, type JobHandlers } from './queue';
 
@@ -38,7 +39,11 @@ export async function runDueJobs(opts: { budgetMs?: number; limit?: number; hand
         const retryAt = delay === null ? null : new Date(Date.now() + delay * 1000).toISOString();
         await db.rpc('fail_job', { p_id: job.id, p_error: message, p_retry_at: retryAt });
         if (retryAt) result.retried += 1;
-        else result.dead += 1;
+        else {
+          result.dead += 1;
+          // Tell the owner, except about a failing alert itself (that would loop).
+          if (job.type !== 'send_alert') await raiseAlert('dead_job', job.id, { detail: `${job.type} failed after ${job.attempts} tries: ${message}` });
+        }
       }
     }
   }

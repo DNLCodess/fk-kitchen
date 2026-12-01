@@ -63,6 +63,11 @@ describe('applyVerification', () => {
     const after = await order(o.orderId);
     expect(after).toMatchObject({ status: 'pending_payment', attention: 'amount_mismatch' });
     expect(after.attention_note).toContain(String(o.amount));
+    // The owner is emailed once, however many times Paystack's answer arrives (NFR-O1).
+    await applyVerification(tx(o.reference, o.amount - 100), 'reconcile');
+    const { data: alerts } = await db.from('jobs').select('type').eq('dedupe_key', `alert:amount_mismatch:${o.orderId}`);
+    expect(alerts).toEqual([{ type: 'send_alert' }]);
+    await db.from('jobs').delete().eq('dedupe_key', `alert:amount_mismatch:${o.orderId}`);
   });
 
   test('wrong currency is a mismatch too', async () => {

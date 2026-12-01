@@ -41,8 +41,15 @@ describe('parseServerEnv', () => {
     expect(parseServerEnv({ ...base, APP_ENV: 'local' }).receiptFallbackEmail).toBe('orders@example.com');
   });
 
+  test('production needs Resend settings for owner alerts', () => {
+    const prod = { ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'k@gmail.com' };
+    expect(() => parseServerEnv(prod)).toThrow(/RESEND_API_KEY/);
+    expect(parseServerEnv({ ...prod, RESEND_API_KEY: 're_x', ALERT_EMAIL_TO: 'o@gmail.com', ALERT_EMAIL_FROM: 'FK <a@fk.ng>' }).alerts).toEqual({ apiKey: 're_x', to: 'o@gmail.com', from: 'FK <a@fk.ng>' });
+    expect(parseServerEnv({ ...base, APP_ENV: 'local' }).alerts).toBeNull();
+  });
+
   test('accepts a valid production configuration', () => {
-    const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'kitchen@gmail.com' });
+    const env = parseServerEnv({ ...base, APP_ENV: 'production', SITE_URL: 'https://fk.ng/', PAYSTACK_SECRET_KEY: 'sk_live_x', RECEIPT_FALLBACK_EMAIL: 'kitchen@gmail.com', RESEND_API_KEY: 're_x', ALERT_EMAIL_TO: 'o@gmail.com', ALERT_EMAIL_FROM: 'a@fk.ng' });
     expect(env).toMatchObject({ appEnv: 'production', paystackSecretKey: 'sk_live_x', siteUrl: 'https://fk.ng' });
   });
 });
