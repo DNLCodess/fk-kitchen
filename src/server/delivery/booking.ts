@@ -6,6 +6,7 @@ import { raiseAlert } from '@/server/alerts/alerts';
 import { getStoreSettingsFresh } from '@/server/catalog/fresh';
 import type { StoreSettings } from '@/server/catalog/types';
 import { enqueueJob } from '@/server/jobs/queue';
+import { computeTotals } from '@/lib/paystack-fee';
 import { requestRefund } from '@/server/payments/refunds';
 import { BOOK_TIMEOUT_MS, FatalError, NoCapacityError, OutOfAreaError, PriceChangedError, RetryableError, withTimeout } from './errors';
 import { ManualDeliveryProvider } from './manual';
@@ -141,12 +142,14 @@ export async function applyTopUp(orderId: string, paymentId?: string): Promise<v
   const db = createAdminClient();
   const { data: d } = await db
     .from('deliveries')
-    .select('id, pending_fee_kobo, pending_quote_id')
+    .select('id, quoted_fee_kobo, pending_fee_kobo, pending_quote_id')
     .eq('order_id', orderId)
     .not('status', 'in', '(failed,cancelled)')
     .not('pending_fee_kobo', 'is', null)
     .maybeSingle();
   if (!d) return refundStrayTopUp(orderId, paymentId);
+  // Only the hold this payment was made for, at the fee it priced, and only if it covers the difference.
+  if (!(await paysForHold(paymentId, d))) return refundStrayTopUp(orderId, paymentId);
   const { data: moved } = await db
     .from('deliveries')
     .update({ quoted_fee_kobo: d.pending_fee_kobo!, pending_fee_kobo: null, pending_quote_id: null })
@@ -162,9 +165,17 @@ export async function applyTopUp(orderId: string, paymentId?: string): Promise<v
   await enqueueBooking(orderId, `topup:${d.id}`);
 }
 
+async function paysForHold(paymentId: string | undefined, d: { id: string; quoted_fee_kobo: number; pending_fee_kobo: number | null }) {
+  if (!paymentId || d.pending_fee_kobo === null) return false;
+  const { data: p } = await createAdminClient().from('payments').select('amount_kobo, raw').eq('id', paymentId).single();
+  const bound = (p?.raw as { top_up?: { delivery_id?: string; pending_fee_kobo?: number } } | null)?.top_up;
+  const owed = computeTotals(0, Number(d.pending_fee_kobo) - Number(d.quoted_fee_kobo)).totalKobo;
+  return Boolean(p && bound?.delivery_id === d.id && Number(bound.pending_fee_kobo) === Number(d.pending_fee_kobo) && Number(p.amount_kobo) >= owed);
+}
+
 /**
- * A top-up paid after its hold was resolved (pickup or cancel chosen elsewhere, review I5): the
- * customer gets it back in full, automatically.
+ * A top-up that can't be applied (its hold was resolved elsewhere, review I5, or it was for a
+ * different hold or price): the customer gets it back in full, automatically.
  */
 async function refundStrayTopUp(orderId: string, paymentId?: string) {
   if (!paymentId) return;

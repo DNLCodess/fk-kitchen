@@ -67,7 +67,16 @@ export async function startTopUp(
 
   const { data: created, error } = await db
     .from('payments')
-    .insert({ order_id: hold.order.id, kind: 'top_up', reference, amount_kobo: amount, status: 'initialized', init_started_at: new Date().toISOString() })
+    .insert({
+      order_id: hold.order.id,
+      kind: 'top_up',
+      reference,
+      amount_kobo: amount,
+      status: 'initialized',
+      init_started_at: new Date().toISOString(),
+      // Binds the payment to the exact hold it prices: it can never release a different one.
+      raw: { top_up: { delivery_id: hold.delivery.id, pending_fee_kobo: hold.delivery.pending_fee_kobo } } as never,
+    })
     .select('id')
     .maybeSingle();
   if (error && error.code !== '23505') throw new Error(`Could not start the top-up: ${error.message}`);

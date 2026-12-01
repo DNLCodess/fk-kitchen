@@ -120,7 +120,7 @@ The final review's minor findings (items 7–19 in its report) have all been fix
 | 4.14 | **Own-rider pricing (D4).** Bands use straight-line distance from the kitchen pin. ETA is `prep + 10 + 4 min per km`. | Ruling |
 | 4.15 | **A lower price at booking.** The kitchen keeps the difference and it is logged (D5, client question open, §21). | Ruling |
 | 4.16 | **Failed drop-off refund.** Total minus the processing fee only (D5, client question open). Re-delivery charges the whole new delivery through a top-up. Pickup is no longer offered once the food has left with a rider. | Ruling |
-| 4.17 | **Top-ups (D6).** A top-up is a separate Paystack payment grossed up for Paystack's fee. The order's totals stay as first paid. Top-ups are refunded in full on any cancel or switch to pickup, and automatically if paid after the choice was made. | Ruling |
+| 4.17 | **Top-ups (D6).** A top-up is a separate Paystack payment grossed up for Paystack's fee. The order's totals stay as first paid. Each top-up is bound to the exact hold and fee it priced, so it never releases a different hold. Top-ups are refunded in full on any cancel or switch to pickup, and automatically if paid after the choice was made or for another hold. | Ruling |
 | 4.18 | **"Stale" means a silent company.** It is nothing heard for 15 minutes: no status change and no successful poll. A company that keeps answering with a frozen status is never flagged. | Ruling |
 | 4.19 | **Rider cancels after pickup.** This flags `rider_cancelled` instead of re-booking automatically. | Ruling |
 | 4.20 | **One external id per delivery attempt** (`FK-XXXX`, `FK-XXXX-2`, …). A re-booking is never matched to a dead booking. | Ruling |

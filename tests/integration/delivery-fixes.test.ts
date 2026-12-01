@@ -162,6 +162,19 @@ describe('final review fixes (phase 4)', () => {
     expect((await refundsOf(o.orderId)).filter((r) => r.kind === 'top_up')).toEqual([{ amount: Number(o.topUp.amount_kobo), kind: 'top_up' }]);
   });
 
+  test('security: a top-up paid for an older hold never releases a newer, higher hold', async () => {
+    const o = await toppedUp(); // a top-up link for the first hold, not yet paid
+    // A newer hold on the same delivery at a higher price (e.g. the company re-priced again).
+    const { data: d } = await db.from('deliveries').select('id, pending_fee_kobo').eq('order_id', o.orderId).single();
+    await db.from('deliveries').update({ pending_fee_kobo: d!.pending_fee_kobo! + 50000 }).eq('id', d!.id);
+    // The customer now pays the old, smaller link.
+    await applyVerification(success(o.topUp.reference, Number(o.topUp.amount_kobo)), 'webhook');
+    const { data: after } = await db.from('deliveries').select('pending_fee_kobo').eq('id', d!.id).single();
+    expect(after!.pending_fee_kobo).toBe(d!.pending_fee_kobo! + 50000); // still held
+    expect((await orderOf(o.orderId)).attention).toBe('delivery_price_changed');
+    expect((await refundsOf(o.orderId)).filter((r) => r.kind === 'top_up')).toEqual([{ amount: Number(o.topUp.amount_kobo), kind: 'top_up' }]);
+  });
+
   test('I6: a paid top-up is confirmed by reconciliation when the webhook is lost', async () => {
     const o = await toppedUp();
     await setFakeFields(o.topUp.reference, { fake_outcome: 'success' });
