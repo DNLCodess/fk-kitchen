@@ -5,10 +5,10 @@ import { useState } from 'react';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import { nextAction } from '@/server/admin/next-action';
 import { ATTENTION_LABEL } from './labels';
-import { NewOrderAlert } from './new-order-alert';
+import { OwnerFeed, useOwnerFeed } from './owner-feed';
 import { ShiftBar } from './shift';
 import { OrderCard } from './order-card';
-import { useBoard, type BoardData, type BoardFeed } from './use-board';
+import type { BoardData, BoardFeed } from './use-board';
 
 type AdvanceResult = { ok: true; version: number } | { ok: false; error: 'CONFLICT' | 'INVALID' | 'UNAUTHORIZED' };
 export type BoardDeps = BoardFeed & {
@@ -24,13 +24,7 @@ const COLUMNS: { status: OrderStatus; label: string; empty: string }[] = [
   { status: 'ready', label: 'Ready', empty: 'Nothing waiting for pickup.' },
 ];
 
-export function Board({
-  initial,
-  accepting: initialAccepting,
-  deps,
-  overlay,
-  healthIssue = null,
-}: {
+type BoardProps = {
   initial: BoardData;
   accepting: boolean;
   deps: BoardDeps;
@@ -38,8 +32,24 @@ export function Board({
   overlay?: (props: { signedOut: boolean; refresh: () => Promise<void> }) => React.ReactNode;
   /** First failing line of the system check, if any (§15). */
   healthIssue?: string | null;
-}) {
-  const { data, connection, signedOut, refresh, setSignedOut } = useBoard(initial, deps);
+};
+
+/** The board reads the owner layout's live feed; outside it (tests, previews) it brings its own. */
+export function Board(props: BoardProps) {
+  const feed = useOwnerFeed();
+  if (feed) return <BoardView {...props} />;
+  return (
+    <OwnerFeed feed={props.deps} initial={props.initial} play={props.deps.play} overlay={props.overlay}>
+      <BoardView {...props} />
+    </OwnerFeed>
+  );
+}
+
+function BoardView({ initial, accepting: initialAccepting, deps, healthIssue = null }: BoardProps) {
+  const feed = useOwnerFeed()!;
+  const { connection, refresh, setSignedOut } = feed;
+  // Until the layout's feed has fetched once, show what the server rendered.
+  const data = feed.loaded ? feed.data : initial;
   const [tab, setTab] = useState<OrderStatus>('paid');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -96,7 +106,6 @@ export function Board({
         </Link>
       )}
       <ShiftBar />
-      <NewOrderAlert orders={data.orders} play={deps.play} />
 
       {notice && (
         <p role="status" className="mx-3 mt-3 rounded-2xl bg-[var(--warn-tint)] px-4 py-3 text-[16.5px] text-[#4A2E00]">
@@ -168,7 +177,6 @@ export function Board({
           </ul>
         </details>
       )}
-      {overlay?.({ signedOut, refresh })}
     </div>
   );
 }
