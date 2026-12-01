@@ -19,6 +19,15 @@ export const TEST_PHONE = '+2348000000000';
 export const testPhone = (n: number) => `+23480000000${String(n % 100).padStart(2, '0')}`;
 
 /** Remove every order created by these tests (cascades to items, events, payments, refunds). */
+/** Remove any throwaway test sign-in accounts (owner-test-…@example.com) left by an interrupted run. */
+export async function deleteTestUsers() {
+  const admin = adminClient();
+  const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  for (const u of data?.users ?? []) {
+    if (u.email?.startsWith('owner-test-') && u.email.endsWith('@example.com')) await admin.auth.admin.deleteUser(u.id);
+  }
+}
+
 export async function deleteTestOrders() {
   const db = adminClient();
   const { data: mine } = await db.from('orders').select('id, public_ref').or(`public_ref.like.${TEST_REF_PREFIX}%,customer_phone.like.+23480000000%`);
@@ -56,4 +65,40 @@ export async function seedOrder(overrides: Record<string, unknown> = {}) {
     .single();
   if (error) throw error;
   return data.id as string;
+}
+
+/**
+ * A throwaway signed-in kitchen admin for tests (owner-approved, plan D2): a real Supabase Auth
+ * user with a random password and an `admins` row with role 'tester'. Always call cleanup().
+ */
+export async function ownerClient(opts: { admin?: boolean } = { admin: true }) {
+  const { randomBytes, randomUUID } = await import('node:crypto');
+  const email = `owner-test-${randomUUID()}@example.com`;
+  const password = randomBytes(24).toString('base64url');
+  const admin = adminClient();
+  const { data: created, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !created.user) throw new Error(`could not create test user: ${error?.message}`);
+  const userId = created.user.id;
+  const client = anonClient();
+  try {
+    if (opts.admin !== false) {
+      const { error: e } = await admin.from('admins').insert({ user_id: userId, name: 'Test Owner', role: 'tester' });
+      if (e) throw new Error(`could not insert test admin: ${e.message}`);
+    }
+    const { error: signInError } = await client.auth.signInWithPassword({ email, password });
+    if (signInError) throw new Error(`test sign-in failed: ${signInError.message}`);
+  } catch (e) {
+    await admin.auth.admin.deleteUser(userId); // never leave a half-made test account behind
+    throw e;
+  }
+  return {
+    client,
+    userId,
+    email,
+    password,
+    cleanup: async () => {
+      await client.auth.signOut().catch(() => {});
+      await admin.auth.admin.deleteUser(userId); // cascades to admins
+    },
+  };
 }
