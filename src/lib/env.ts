@@ -14,6 +14,8 @@ export type ServerEnv = {
   alerts: { apiKey: string; to: string; from: string } | null;
   /** The delivery company adapter for 'provider' mode; null until one is connected (phase 4 D1). */
   deliveryProvider: 'mock' | null;
+  /** 'fake' answers addresses offline (local only); otherwise OpenStreetMap Nominatim. */
+  geocoder: 'nominatim' | 'fake';
 };
 
 const schema = z.object({
@@ -28,6 +30,7 @@ const schema = z.object({
   ALERT_EMAIL_TO: z.email().optional(),
   ALERT_EMAIL_FROM: z.string().optional(),
   DELIVERY_PROVIDER: z.enum(['mock']).optional(),
+  GEOCODER: z.enum(['nominatim', 'fake']).optional(),
 });
 
 /** Pure: validates raw env values (spec NFR-S4, E21). Throws with a readable message. */
@@ -61,6 +64,7 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
     receiptFallbackEmail: e.RECEIPT_FALLBACK_EMAIL ?? 'orders@example.com',
     alerts,
     deliveryProvider: e.DELIVERY_PROVIDER ?? null,
+    geocoder: e.GEOCODER === 'fake' && e.APP_ENV === 'local' ? 'fake' : 'nominatim',
   };
 }
 
