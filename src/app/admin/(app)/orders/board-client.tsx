@@ -2,6 +2,8 @@
 
 import { useMemo } from 'react';
 import { Board, type BoardDeps } from '@/components/admin/board';
+import { SessionOverlay } from '@/components/admin/session-overlay';
+import { signInInlineAction } from '../../(auth)/login/actions';
 import type { BoardData } from '@/components/admin/use-board';
 import { createBrowserSupabase } from '@/lib/supabase/browser';
 import { advanceAction, boardAction, setAcceptingAction } from './actions';
@@ -32,5 +34,12 @@ export function BoardClient({ initial, accepting, env }: { initial: BoardData; a
     }),
     [env],
   );
-  return <Board initial={initial} accepting={accepting} deps={deps} />;
+  return (
+    <Board
+      initial={initial}
+      accepting={accepting}
+      deps={deps}
+      overlay={({ signedOut, refresh }) => (signedOut ? <SessionOverlay signIn={signInInlineAction} refresh={refresh} /> : null)}
+    />
+  );
 }

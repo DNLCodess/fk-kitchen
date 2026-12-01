@@ -29,6 +29,22 @@ export async function signInAction(_prev: SignInState, form: FormData): Promise<
   redirect(safeNext(String(form.get('next') ?? '')));
 }
 
+/** Same check as signInAction, without leaving the page (sign-in over the board, E34). */
+export async function signInInlineAction(_prev: SignInState, form: FormData): Promise<SignInState> {
+  const limit = await rateLimit(`signin:${clientIp(await headers())}`, 10, 600);
+  if (!limit.ok) return { error: 'Too many tries. Wait a few minutes and try again.' };
+  const supabase = await createServerSupabase();
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: String(form.get('email') ?? '').trim(),
+    password: String(form.get('password') ?? ''),
+  });
+  if (error || !data.user || !(await ownerFromUserId(data.user.id))) {
+    if (data?.user) await supabase.auth.signOut();
+    return { error: WRONG };
+  }
+  return { error: null };
+}
+
 export type ResetState = { message: string | null };
 
 /** "Forgot password?": same answer whether or not the email exists (no account enumeration). */

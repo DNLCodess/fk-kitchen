@@ -5,6 +5,8 @@ import { useState } from 'react';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import { nextAction } from '@/server/admin/next-action';
 import { ATTENTION_LABEL } from './labels';
+import { NewOrderAlert } from './new-order-alert';
+import { ShiftBar } from './shift';
 import { OrderCard } from './order-card';
 import { useBoard, type BoardData, type BoardFeed } from './use-board';
 
@@ -12,6 +14,8 @@ type AdvanceResult = { ok: true; version: number } | { ok: false; error: 'CONFLI
 export type BoardDeps = BoardFeed & {
   advance: (id: string, to: OrderStatus, version: number) => Promise<AdvanceResult>;
   setAccepting: (on: boolean) => Promise<{ ok: boolean }>;
+  /** Alert sound; defaults to the generated chime. */
+  play?: () => void;
 };
 
 const COLUMNS: { status: OrderStatus; label: string; empty: string }[] = [
@@ -80,6 +84,9 @@ export function Board({
           <span className={`absolute top-1 h-7 w-7 rounded-full bg-white transition-all ${accepting ? 'left-8' : 'left-1'}`} />
         </button>
       </div>
+
+      <ShiftBar />
+      <NewOrderAlert orders={data.orders} play={deps.play} />
 
       {notice && (
         <p role="status" className="mx-3 mt-3 rounded-2xl bg-[var(--warn-tint)] px-4 py-3 text-[16.5px] text-[#4A2E00]">
