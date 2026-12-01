@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardOrder } from '@/server/admin/orders';
 
-export type BoardData = { orders: BoardOrder[]; doneToday: BoardOrder[] };
+export type BoardData = { orders: BoardOrder[]; doneToday: BoardOrder[]; attention: BoardOrder[] };
 export type Connection = 'live' | 'reconnecting' | 'offline';
 export type Unsubscribe = () => void;
 export type BoardFeed = {

@@ -70,10 +70,10 @@ const toBoardOrder = (r: Row): BoardOrder => ({
 });
 
 /** The live board: this environment's paid-and-later orders, oldest first, plus today's finished ones. */
-export async function loadBoard(now = new Date()): Promise<{ orders: BoardOrder[]; doneToday: BoardOrder[] }> {
+export async function loadBoard(now = new Date()): Promise<{ orders: BoardOrder[]; doneToday: BoardOrder[]; attention: BoardOrder[] }> {
   const db = createAdminClient();
   const env = serverEnv().appEnv;
-  const [active, done] = await Promise.all([
+  const [active, done, flagged] = await Promise.all([
     db.from('orders').select(COLUMNS).eq('env', env).in('status', ACTIVE).order('paid_at', { ascending: true }),
     db
       .from('orders')
@@ -82,13 +82,18 @@ export async function loadBoard(now = new Date()): Promise<{ orders: BoardOrder[
       .in('status', DONE)
       .gte('updated_at', lagosDateAt(now, '00:00').toISOString())
       .order('updated_at', { ascending: false }),
+    // Needs-attention covers every status: a wrong-amount payment is on an unpaid order, a failed
+    // refund on a cancelled one (spec §8.1: the flag stays until the owner resolves it).
+    db.from('orders').select(COLUMNS).eq('env', env).not('attention', 'is', null).order('updated_at', { ascending: false }).limit(50),
   ]);
   if (active.error) throw new Error(`board: ${active.error.message}`);
   if (done.error) throw new Error(`board: ${done.error.message}`);
+  if (flagged.error) throw new Error(`board: ${flagged.error.message}`);
   // Cancelled orders that never got paid (e.g. expired) don't belong on the board.
   return {
     orders: (active.data as Row[]).map(toBoardOrder),
     doneToday: (done.data as Row[]).filter((r) => r.paid_at).map(toBoardOrder),
+    attention: (flagged.data as Row[]).map(toBoardOrder),
   };
 }
 

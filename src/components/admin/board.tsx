@@ -44,7 +44,7 @@ export function Board({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(initialAccepting);
-  const attention = data.orders.filter((o) => o.attention);
+  const attention = data.attention;
 
   const advance = async (id: string, status: OrderStatus, fulfillment: 'pickup' | 'delivery', version: number) => {
     const next = nextAction({ status, fulfillment });

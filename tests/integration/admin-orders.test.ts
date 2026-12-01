@@ -82,4 +82,16 @@ describe('owner order services', () => {
     const { count } = await db.from('refunds').select('*, payments!inner(order_id)', { count: 'exact', head: true }).eq('payments.order_id', id);
     expect(count).toBe(0);
   });
+
+  test('money problems reach the attention list whatever the order status', async () => {
+    const mismatch = await order('expired');
+    await db.from('orders').update({ attention: 'amount_mismatch', attention_note: 'wrong amount' }).eq('id', mismatch);
+    const refundFailed = await order('paid');
+    await db.rpc('transition_order', { p_order_id: refundFailed, p_from: 'paid', p_to: 'cancelled', p_expected_version: 1, p_actor: 'test' });
+    await db.from('orders').update({ attention: 'refund_failed' }).eq('id', refundFailed);
+    const { attention } = await loadBoard();
+    const ids = attention.map((o) => o.id);
+    expect(ids).toContain(mismatch);
+    expect(ids).toContain(refundFailed);
+  });
 });

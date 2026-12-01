@@ -47,9 +47,9 @@ test('orders that are no longer New do not ring', () => {
 
 test('board refetches on reconnect and on visibility change', async () => {
   let status: (s: 'live' | 'reconnecting' | 'offline') => void = () => {};
-  const fetchBoard = vi.fn(async () => ({ orders: [], doneToday: [] }));
+  const fetchBoard = vi.fn(async () => ({ orders: [], doneToday: [], attention: [] }));
   renderHook(() =>
-    useBoard({ orders: [], doneToday: [] }, { fetchBoard, subscribe: (_c, s) => ((status = s), () => {}) }),
+    useBoard({ orders: [], doneToday: [], attention: [] }, { fetchBoard, subscribe: (_c, s) => ((status = s), () => {}) }),
   );
   act(() => status('reconnecting'));
   act(() => status('live'));
@@ -69,7 +69,7 @@ test('expired session shows the login overlay and keeps the board mounted', asyn
   };
   render(
     <Board
-      initial={{ orders: [o('B1')], doneToday: [] }}
+      initial={{ orders: [o('B1')], doneToday: [], attention: [] }}
       accepting
       deps={deps}
       overlay={({ signedOut }) => (signedOut ? <div role="dialog" aria-label="Sign in again" /> : null)}

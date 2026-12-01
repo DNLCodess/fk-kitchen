@@ -40,3 +40,15 @@ test('shows the payment and the full history in plain words', () => {
   expect(history.textContent).toMatch(/Order placed/);
   expect(history.textContent).toMatch(/Paid/);
 });
+
+test('a flagged order can be dismissed, and a late payment can be cooked', () => {
+  const onResolve = vi.fn();
+  const { unmount } = render(<OrderDetailView order={detail({ attention: 'late_payment', attentionNote: 'Paid after it expired.' })} onAdvance={vi.fn()} onResolve={onResolve} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Cook it' }));
+  expect(onResolve).toHaveBeenCalledWith('cook');
+  unmount();
+  render(<OrderDetailView order={detail({ attention: 'dispute', attentionNote: 'Disputed.' })} onAdvance={vi.fn()} onResolve={onResolve} />);
+  expect(screen.queryByRole('button', { name: 'Cook it' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as handled' }));
+  expect(onResolve).toHaveBeenCalledWith('dismiss');
+});

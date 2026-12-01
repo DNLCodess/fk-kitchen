@@ -14,10 +14,13 @@ const btn = 'flex h-14 flex-[1_1_140px] items-center justify-center rounded-2xl 
 export function OrderDetailView({
   order,
   onAdvance,
+  onResolve,
   busy = false,
 }: {
   order: OrderDetail;
   onAdvance: (to: OrderStatus, expectedVersion: number) => void;
+  /** Clear the Needs-attention flag: 'cook' keeps a late payment as a normal order. */
+  onResolve?: (action: 'dismiss' | 'cook') => void;
   busy?: boolean;
 }) {
   const next = nextAction(order);
@@ -36,6 +39,18 @@ export function OrderDetailView({
         <div className="rounded-2xl border-[1.5px] border-[#E9C98A] bg-[var(--warn-tint)] p-4 text-[17px] text-[#4A2E00]">
           <b className="block">{ATTENTION_LABEL[order.attention] ?? 'Needs your attention'}</b>
           {order.attentionNote}
+          {onResolve && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {order.attention === 'late_payment' && (
+                <button type="button" disabled={busy} onClick={() => onResolve('cook')} className={`${btn} bg-forest text-white`}>
+                  Cook it
+                </button>
+              )}
+              <button type="button" disabled={busy} onClick={() => onResolve('dismiss')} className={`${btn} border-[1.5px] border-[#4A2E00] text-[#4A2E00]`}>
+                Mark as handled
+              </button>
+            </div>
+          )}
         </div>
       )}
 

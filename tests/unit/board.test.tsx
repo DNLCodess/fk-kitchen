@@ -8,7 +8,7 @@ const o = (id: string, status: BoardOrder['status'], over: Partial<BoardOrder> =
   id, ref: `FK-${id.toUpperCase().padEnd(4, 'X').slice(0, 4)}`, status, version: 1, fulfillment: 'pickup', createdAt: '2026-12-01T10:00:00Z', paidAt: '2026-12-01T10:01:00Z',
   items: [{ name: 'Fish', qty: 2 }], totalKobo: 101523, customerName: 'Ade', customerPhone: '+2349059445993', attention: null, attentionNote: null, ...over,
 });
-const initial = { orders: [o('a', 'paid'), o('b', 'paid'), o('c', 'preparing'), o('d', 'ready')], doneToday: [] };
+const initial = { orders: [o('a', 'paid'), o('b', 'paid'), o('c', 'preparing'), o('d', 'ready')], doneToday: [], attention: [] };
 
 function deps(over: Partial<BoardDeps> = {}) {
   let status: (s: 'live' | 'reconnecting' | 'offline') => void = () => {};
@@ -36,7 +36,7 @@ test('chips count orders per status', () => {
 
 test('tapping Start packing calls advance with the card\'s version', async () => {
   const { d } = deps();
-  render(<Board initial={{ orders: [o('a', 'paid', { version: 7 })], doneToday: [] }} accepting deps={d} />);
+  render(<Board initial={{ orders: [o('a', 'paid', { version: 7 })], doneToday: [], attention: [] }} accepting deps={d} />);
   fireEvent.click(screen.getByRole('button', { name: 'Start packing' }));
   await waitFor(() => expect(d.advance).toHaveBeenCalledWith('a', 'preparing', 7));
 });
@@ -50,10 +50,11 @@ test('stale action returns CONFLICT and the board refetches', async () => {
 });
 
 test('attention items render in the strip with their note', () => {
-  const withAttention = { orders: [o('a', 'paid', { attention: 'late_payment', attentionNote: 'Paid 6 minutes after it expired.' })], doneToday: [] };
+  const flagged = o('x', 'expired', { attention: 'amount_mismatch', attentionNote: 'Paystack reported the wrong amount.' });
+  const withAttention = { orders: [], doneToday: [], attention: [flagged] };
   render(<Board initial={withAttention} accepting deps={deps().d} />);
   const strip = screen.getByRole('region', { name: 'Needs your attention' });
-  expect(strip.textContent).toMatch(/Paid 6 minutes after it expired/);
+  expect(strip.textContent).toMatch(/Paystack reported the wrong amount/);
 });
 
 test('connection indicator shows Reconnecting when the live link drops', () => {

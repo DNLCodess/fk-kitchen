@@ -13,7 +13,7 @@ export function BoardClient({ initial, accepting, env, healthIssue }: { initial:
     () => ({
       fetchBoard: async () => {
         const r = await boardAction();
-        return r.ok ? { orders: r.orders, doneToday: r.doneToday } : null;
+        return r.ok ? { orders: r.orders, doneToday: r.doneToday, attention: r.attention } : null;
       },
       subscribe: (onChange, onStatus) => {
         const supabase = createBrowserSupabase();

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { OrderDetailView } from '@/components/admin/order-detail';
 import type { OrderDetail } from '@/server/admin/orders';
-import { advanceAction } from '../actions';
+import { advanceAction, resolveAttentionAction } from '../actions';
 
 export function OrderDetailClient({ order }: { order: OrderDetail }) {
   const router = useRouter();
@@ -20,6 +20,14 @@ export function OrderDetailClient({ order }: { order: OrderDetail }) {
       <OrderDetailView
         order={order}
         busy={pending}
+        onResolve={(action) =>
+          start(async () => {
+            const r = await resolveAttentionAction(order.id, action);
+            if (!r.ok && 'error' in r) return router.push(`/admin/login?next=/admin/orders/${order.id}`);
+            setNotice(r.ok ? null : 'This was already handled on another device. Refreshed.');
+            router.refresh();
+          })
+        }
         onAdvance={(to, version) =>
           start(async () => {
             const r = await advanceAction(order.id, to, version);
