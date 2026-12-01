@@ -34,10 +34,17 @@ export function DeliveryPanel({
   const [confirmCancel, setConfirmCancel] = useState(false);
   if (actionRequired) {
     const a = actionRequired;
+    const again = a.kind === 'redelivery';
     return (
-      <section aria-label="Delivery price changed" className="space-y-3 rounded-2xl border-[1.5px] border-[#E9C98A] bg-[var(--warn-tint)] p-4">
-        <h2 className="text-[19px] leading-snug">Delivery price changed from {formatNaira(a.fromKobo)} to {formatNaira(a.toKobo)}.</h2>
-        <p className="text-[15px]">The delivery company raised its price. We&apos;re still preparing your food. Choose how you&apos;d like to continue:</p>
+      <section aria-label={again ? 'Delivery again' : 'Delivery price changed'} className="space-y-3 rounded-2xl border-[1.5px] border-[#E9C98A] bg-[var(--warn-tint)] p-4">
+        <h2 className="text-[19px] leading-snug">
+          {again
+            ? `Your delivery didn't reach you. A new delivery costs ${formatNaira(a.toKobo - a.fromKobo)}.`
+            : `Delivery price changed from ${formatNaira(a.fromKobo)} to ${formatNaira(a.toKobo)}.`}
+        </h2>
+        <p className="text-[15px]">
+          {again ? 'Choose how you\'d like to get your food:' : "The delivery company raised its price. We're still preparing your food. Choose how you'd like to continue:"}
+        </p>
         <div className="flex flex-col gap-2">
           <button type="button" disabled={busy} onClick={onTopUp} className="h-12 w-full rounded-xl bg-forest px-4 text-[15px] font-semibold whitespace-nowrap text-white disabled:opacity-70">
             Pay {formatNaira(a.topUpKobo)}
@@ -56,7 +63,8 @@ export function DeliveryPanel({
           )}
         </div>
         <p className="text-[13.5px] text-ink-2">
-          Pickup refunds your delivery fee. Cancelling refunds your total minus Paystack&apos;s processing fee, which Paystack keeps.
+          {again ? 'Pickup: collect your order from the kitchen.' : 'Pickup refunds your delivery fee.'} Cancelling refunds your total minus Paystack&apos;s
+          processing fee, which Paystack keeps.
         </p>
       </section>
     );

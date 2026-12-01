@@ -32,3 +32,11 @@ test('a rider on the way shows their name, a call link and the tracking link', (
   expect(screen.getByRole('link', { name: 'Call Tunde' }).getAttribute('href')).toBe('tel:+2348011111111');
   expect(screen.getByRole('link', { name: 'Track the rider' }).getAttribute('href')).toBe('https://track.example/x');
 });
+
+test('a re-delivery after a failed drop-off says so and prices only the new delivery', () => {
+  const redelivery = { kind: 'redelivery' as const, fromKobo: 80000, toKobo: 160000, topUpKobo: 81320, refundKobo: 250000 };
+  render(<DeliveryPanel delivery={{ status: 'requested', rider: null, trackingUrl: null }} actionRequired={redelivery} onTopUp={vi.fn()} onChoice={vi.fn()} busy={false} />);
+  expect(screen.getByText("Your delivery didn't reach you. A new delivery costs ₦800.")).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Pay ₦813.20' })).toBeTruthy();
+  expect(screen.getByText(/Pickup: collect your order from the kitchen\./)).toBeTruthy();
+});
