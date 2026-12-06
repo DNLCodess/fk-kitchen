@@ -16,6 +16,11 @@ export type ServerEnv = {
   deliveryProvider: 'mock' | null;
   /** 'fake' answers addresses offline (local only); otherwise OpenStreetMap Nominatim. */
   geocoder: 'nominatim' | 'fake';
+  /**
+   * Showcase deploy without Paystack (owner-approved 2026-12-06): the fake checkout runs on a
+   * deployed preview. Never in production.
+   */
+  demo: boolean;
 };
 
 const schema = z.object({
@@ -31,6 +36,9 @@ const schema = z.object({
   ALERT_EMAIL_FROM: z.string().optional(),
   DELIVERY_PROVIDER: z.enum(['mock']).optional(),
   GEOCODER: z.enum(['nominatim', 'fake']).optional(),
+  DEMO_MODE: z.enum(['1', '']).optional(),
+  /** Set by Vercel on every deploy (host only, no scheme). */
+  VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
 });
 
 /** Pure: validates raw env values (spec NFR-S4, E21). Throws with a readable message. */
@@ -45,7 +53,9 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
   const prod = e.APP_ENV === 'production';
   // The fake Paystack (no key) is allowed only on a developer's machine. Preview shares the live
   // database, so a fake there would let anyone forge payments.
-  if (e.APP_ENV !== 'local' && !key) throw new Error(`PAYSTACK_SECRET_KEY is required when APP_ENV is ${e.APP_ENV}`);
+  const demo = e.DEMO_MODE === '1';
+  if (prod && demo) throw new Error('DEMO_MODE is not allowed in production');
+  if (e.APP_ENV !== 'local' && !key && !demo) throw new Error(`PAYSTACK_SECRET_KEY is required when APP_ENV is ${e.APP_ENV}`);
   if (key?.startsWith('sk_live_') && !prod) throw new Error('A live Paystack key is not allowed outside production');
   if (key?.startsWith('sk_test_') && prod) throw new Error('A test Paystack key is not allowed in production');
   if (prod && !e.SITE_URL) throw new Error('SITE_URL is required in production');
@@ -60,11 +70,12 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
     supabaseSecretKey: e.SUPABASE_SECRET_KEY,
     paystackSecretKey: key,
     jobsSecret: e.JOBS_SECRET,
-    siteUrl: (e.SITE_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
+    siteUrl: (e.SITE_URL ?? (e.VERCEL_PROJECT_PRODUCTION_URL ? `https://${e.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')).replace(/\/+$/, ''),
     receiptFallbackEmail: e.RECEIPT_FALLBACK_EMAIL ?? 'orders@example.com',
     alerts,
     deliveryProvider: e.DELIVERY_PROVIDER ?? null,
     geocoder: e.GEOCODER === 'fake' && e.APP_ENV === 'local' ? 'fake' : 'nominatim',
+    demo,
   };
 }
 

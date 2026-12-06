@@ -4,10 +4,14 @@ import { FAKE_WEBHOOK_SECRET, FakePaystackClient } from './fake';
 import { HttpPaystackClient } from './http';
 import type { PaystackClient } from './types';
 
-/** The fake runs only on a developer machine with no key (plan D2; env.ts enforces a key elsewhere). */
+/**
+ * The fake runs on a developer machine with no key (plan D2), or on a deployed preview in owner-
+ * approved demo mode. env.ts enforces a key everywhere else and refuses demo mode in production.
+ */
 export function usingFakePaystack(): boolean {
   const env = serverEnv();
-  return env.appEnv === 'local' && env.paystackSecretKey === null;
+  if (env.paystackSecretKey !== null) return false;
+  return env.appEnv === 'local' || (env.demo && env.appEnv === 'preview');
 }
 
 export function getPaystackClient(): PaystackClient {
