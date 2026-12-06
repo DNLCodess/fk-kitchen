@@ -1,0 +1,10 @@
+# Never upload local secrets or scratch state with `vercel deploy`.
+.env
+.env.*
+.superpowers
+.claude
+.mcp.json
+.vercel
+node_modules
+.next
+coverage
