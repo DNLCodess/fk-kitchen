@@ -7,7 +7,7 @@ import type { OrderDetail } from '@/server/admin/orders';
 const detail = (over: Partial<OrderDetail> = {}): OrderDetail => ({
   id: 'o1', ref: 'FK-4M8D', status: 'paid', version: 1, fulfillment: 'pickup', createdAt: '2026-12-01T10:00:00Z', paidAt: '2026-12-01T10:01:00Z',
   items: [{ name: 'Egg & Fish', qty: 3 }], totalKobo: 274113, customerName: 'Adebola', customerPhone: '+2349059445993',
-  attention: null, attentionNote: null, email: null, processingFeeKobo: 4113,
+  attention: null, attentionNote: null, delivery: null, dropoff: null, trackingUrl: null, email: null, processingFeeKobo: 4113,
   events: [{ to: 'pending_payment', at: '2026-12-01T10:00:00Z', actor: 'customer' }, { to: 'paid', at: '2026-12-01T10:01:00Z', actor: 'paystack:webhook' }],
   payment: { status: 'success', channel: 'card', paidAt: '2026-12-01T10:01:00Z', reference: 'FK-4M8D-ABC123' }, refunds: [], ...over,
 });

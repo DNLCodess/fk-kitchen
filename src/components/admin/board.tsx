@@ -18,11 +18,12 @@ export type BoardDeps = BoardFeed & {
   play?: () => void;
 };
 
-const COLUMNS: { status: OrderStatus; label: string; empty: string }[] = [
+const BASE_COLUMNS: { status: OrderStatus; label: string; empty: string }[] = [
   { status: 'paid', label: 'New', empty: 'No new orders. New paid orders appear here.' },
   { status: 'preparing', label: 'Packing', empty: 'Nothing being packed.' },
-  { status: 'ready', label: 'Ready', empty: 'Nothing waiting for pickup.' },
+  { status: 'ready', label: 'Ready', empty: 'Nothing waiting for pickup or a rider.' },
 ];
+const ROAD = { status: 'out_for_delivery' as OrderStatus, label: 'On the road', empty: 'No orders out for delivery.' };
 
 type BoardProps = {
   initial: BoardData;
@@ -32,6 +33,8 @@ type BoardProps = {
   overlay?: (props: { signedOut: boolean; refresh: () => Promise<void> }) => React.ReactNode;
   /** First failing line of the system check, if any (§15). */
   healthIssue?: string | null;
+  /** Show the "On the road" column (phase 3 D6: only when delivery is on, or orders are out). */
+  deliveryEnabled?: boolean;
 };
 
 /** The board reads the owner layout's live feed; outside it (tests, previews) it brings its own. */
@@ -45,7 +48,7 @@ export function Board(props: BoardProps) {
   );
 }
 
-function BoardView({ initial, accepting: initialAccepting, deps, healthIssue = null }: BoardProps) {
+function BoardView({ initial, accepting: initialAccepting, deps, healthIssue = null, deliveryEnabled = false }: BoardProps) {
   const feed = useOwnerFeed()!;
   const { connection, refresh, setSignedOut } = feed;
   // Until the layout's feed has fetched once, show what the server rendered.
@@ -55,9 +58,11 @@ function BoardView({ initial, accepting: initialAccepting, deps, healthIssue = n
   const [notice, setNotice] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(initialAccepting);
   const attention = data.attention;
+  const COLUMNS = deliveryEnabled || data.orders.some((x) => x.status === 'out_for_delivery') ? [...BASE_COLUMNS, ROAD] : BASE_COLUMNS;
 
-  const advance = async (id: string, status: OrderStatus, fulfillment: 'pickup' | 'delivery', version: number) => {
-    const next = nextAction({ status, fulfillment });
+  const advance = async (o: { id: string; status: OrderStatus; fulfillment: 'pickup' | 'delivery'; version: number; delivery: { provider: string } | null }) => {
+    const { id, version } = o;
+    const next = nextAction(o);
     if (!next) return;
     setBusyId(id);
     const r = await deps.advance(id, next.to, version);
@@ -145,7 +150,7 @@ function BoardView({ initial, accepting: initialAccepting, deps, healthIssue = n
         })}
       </div>
 
-      <div className="grid gap-3 px-3 pb-4 lg:grid-cols-3 lg:pt-3">
+      <div className={`grid gap-3 px-3 pb-4 lg:pt-3 ${COLUMNS.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         {COLUMNS.map((c) => {
           const items = data.orders.filter((o) => o.status === c.status);
           return (
@@ -155,7 +160,7 @@ function BoardView({ initial, accepting: initialAccepting, deps, healthIssue = n
               </h2>
               {items.length === 0 && <p className="rounded-2xl bg-white p-4 text-[16.5px] text-[var(--owner-ink-2)]">{c.empty}</p>}
               {items.map((o) => (
-                <OrderCard key={o.id} order={o} isNew={c.status === 'paid'} busy={busyId === o.id} onAdvance={() => advance(o.id, o.status, o.fulfillment, o.version)} />
+                <OrderCard key={o.id} order={o} isNew={c.status === 'paid'} busy={busyId === o.id} onAdvance={() => advance(o)} />
               ))}
             </section>
           );

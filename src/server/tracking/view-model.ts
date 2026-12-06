@@ -1,4 +1,5 @@
 import type { Totals } from '@/lib/paystack-fee';
+import type { NormalizedStatus } from '@/server/delivery/types';
 import type { OrderStatus } from '@/server/orders/state-machine';
 
 export type PaymentState = 'awaiting' | 'pending_bank' | 'paid' | 'failed' | 'expired';
@@ -16,6 +17,10 @@ export type TrackingView = {
   timeline: { status: OrderStatus; at: string }[];
   kitchenPhone: string;
   authorizationUrl: string | null;
+  /** The rider's progress (spec §9.1 `delivery`); no customer address, the link alone is the key. */
+  delivery: { status: NormalizedStatus; rider: { name: string; phone: string } | null; trackingUrl: string | null } | null;
+  /** The customer must choose after a delivery price change (§11.4). */
+  actionRequired: { kind: 'delivery_price_changed' | 'redelivery'; fromKobo: number; toKobo: number; topUpKobo: number; refundKobo: number; /** False once the food has left with a rider (re-delivery). */ pickupAllowed: boolean } | null;
 };
 
 /** Customer-facing payment state from the order status and its payment's status. */

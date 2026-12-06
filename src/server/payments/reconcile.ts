@@ -6,6 +6,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { transitionOrder } from '@/server/orders/transition';
 import { PaystackUnavailableError } from './paystack/types';
 import { isVerifyDue } from './reconcile-schedule';
+import { applyVerification } from './confirm';
+import { getPaystackClient } from './paystack';
+import { PaystackRejectedError, type PaystackClient } from './paystack/types';
 import { verifyOrderPayment } from './verify-order';
 
 const MIN = 60_000;
@@ -118,4 +121,42 @@ export async function expireOrders(now = new Date(), opts: { batch?: number } = 
     if (orders.length < batch) break;
   }
   return expired;
+}
+
+/**
+ * Backstop for delivery top-ups (review I6): a paid top-up whose webhook never arrived would leave
+ * the delivery held forever. Ask Paystack about recent unconfirmed top-ups, at most once a minute each.
+ */
+export async function reconcileTopUps(
+  now = new Date(),
+  opts: { paystack?: PaystackClient; orderIds?: string[]; minAgeMs?: number } = {},
+): Promise<{ checked: number }> {
+  const db = createAdminClient();
+  const paystack = opts.paystack ?? getPaystackClient();
+  let q = db
+    .from('payments')
+    .select('id, reference, verify_count, last_verified_at, orders!inner(env)')
+    .eq('kind', 'top_up')
+    .in('status', ['initialized', 'pending'])
+    .not('authorization_url', 'is', null)
+    .eq('orders.env', serverEnv().appEnv)
+    .gte('created_at', new Date(now.getTime() - 2 * 60 * MIN).toISOString())
+    .lte('created_at', new Date(now.getTime() - (opts.minAgeMs ?? 2 * MIN)).toISOString());
+  if (opts.orderIds) q = q.in('order_id', opts.orderIds);
+  const { data: pays, error } = await q.limit(BATCH);
+  if (error) throw new Error(`reconcile top-ups: ${error.message}`);
+  let checked = 0;
+  for (const p of pays ?? []) {
+    if (p.last_verified_at && now.getTime() - new Date(p.last_verified_at).getTime() < MIN) continue;
+    try {
+      const tx = await paystack.verify(p.reference);
+      await db.from('payments').update({ last_verified_at: now.toISOString(), verify_count: p.verify_count + 1 }).eq('id', p.id);
+      await applyVerification(tx, 'reconcile', db);
+      checked += 1;
+    } catch (e) {
+      if (e instanceof PaystackUnavailableError) break;
+      if (!(e instanceof PaystackRejectedError)) console.error('[reconcile] top-up', p.id, e instanceof Error ? e.message : e);
+    }
+  }
+  return { checked };
 }

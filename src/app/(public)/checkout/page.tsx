@@ -35,6 +35,7 @@ async function Checkout() {
       kitchenPhone={settings.kitchenPhone}
       prepMinutes={settings.prepBufferMin}
       preview={previewAction}
+      kitchen={settings.kitchenLat !== null && settings.kitchenLng !== null ? { lat: settings.kitchenLat, lng: settings.kitchenLng } : null}
     />
   );
 }

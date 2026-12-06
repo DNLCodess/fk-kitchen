@@ -2,13 +2,26 @@ import 'server-only';
 import { serverEnv } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-export type JobType = 'process_paystack_event' | 'reconcile_payments' | 'expire_orders' | 'purge_old_rows' | 'process_refund' | 'send_alert';
+export type JobType =
+  | 'process_paystack_event'
+  | 'reconcile_payments'
+  | 'expire_orders'
+  | 'purge_old_rows'
+  | 'process_refund'
+  | 'send_alert'
+  | 'book_delivery'
+  | 'process_delivery_event'
+  | 'poll_deliveries';
 export type JobHandler = (payload: Record<string, unknown>) => Promise<void>;
 export type JobHandlers = Record<string, JobHandler>;
+/** Called once when a job of that type goes dead (spec §12 "On final failure"). */
+export type DeadHooks = Record<string, (payload: Record<string, unknown>, lastError: string) => Promise<void>>;
 
 /** Seconds to wait before each retry (spec §12). Index 0 is the wait after the first failure. */
 const SCHEDULES: Partial<Record<string, number[]>> = {
   process_paystack_event: [60, 120, 300, 600, 1800],
+  book_delivery: [30, 60, 120, 300, 600],
+  process_delivery_event: [60, 120, 300, 600, 1800],
 };
 const DEFAULT_SCHEDULE = [60, 300, 900];
 const scheduleFor = (type: string) => SCHEDULES[type] ?? DEFAULT_SCHEDULE;
