@@ -26,6 +26,8 @@ Everything we chose not to fix during a phase, however small, so that we can rev
 | S6 | Confirm the address set in `RECEIPT_FALLBACK_EMAIL` is one the owner controls. | Setup |
 | S8 | Choose the delivery company (spec §11 selection criteria: a price held for at least 30 minutes, scheduled pickup, an API with webhooks). Its adapter is then added and must pass the shared contract suite. Until then, delivery is your own rider or off. | Setup |
 | S9 | In Settings → Delivery, set the kitchen's exact map pin and your own-rider prices by distance, then switch delivery on. | Setup |
+| S10 | **Before launch, undo the showcase deploy setup.** On 2026-12-06, https://fk-kitchen.vercel.app was deployed from `phase-4-delivery` as a showcase, with Vercel Production set to `APP_ENV=preview` and `DEMO_MODE=1`. In that mode the fake "Pay successfully" checkout works, so anyone with the link can create fake paid orders. They are tagged `preview` and kept off a production board, but they sit in the shared database. The automated security review flagged this (high), and the owner approved it knowingly. At launch: remove `DEMO_MODE`, set `APP_ENV=production` with the live Paystack key, `SITE_URL`, the receipt inbox and the Resend keys, and delete `preview` test orders. | Setup |
+| S11 | **Unused secret in Vercel.** The project also has a `DB_PASSWORD` variable that the app doesn't use. Remove it. | Setup |
 | S7 | GitHub Actions is permanently billing-locked, so CI has been removed. Checks run locally: `pnpm lint`, `typecheck`, `test`, `test:int`, `build`. Restore a workflow if billing is ever fixed. | Ruling |
 
 ---
@@ -110,6 +112,7 @@ The final review's minor findings (items 7–19 in its report) have all been fix
 | 4.9 | **Stale tracking copy after delivery.** The headline still says "We'll send it out as soon as it's packed", and "Track the rider" and "Call rider" stay visible. | Open |
 | 4.10 | **Receipt missing the top-up.** The customer receipt doesn't list a delivery top-up payment. | Open |
 | 4.11 | **Kitchen pin labelled "Your door".** The marker title on the Settings map is fixed text. | Open |
+| 4.12a | **Blank switch segment in dark mode.** On the deployed home page in dark mode, one segment of the Delivery/Pickup switch shows as a blank white block (seen 2026-12-06). Phase 5 restyle. | Open |
 | 4.12 | **Walk-through leftovers.** Local `webhook_events` (`delivery:mock`), jobs and rate-limit rows from the walk-through are left for the daily retention job. | Open |
 
 ### Rulings
