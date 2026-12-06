@@ -112,7 +112,6 @@ The final review's minor findings (items 7–19 in its report) have all been fix
 | 4.9 | **Stale tracking copy after delivery.** The headline still says "We'll send it out as soon as it's packed", and "Track the rider" and "Call rider" stay visible. | Open |
 | 4.10 | **Receipt missing the top-up.** The customer receipt doesn't list a delivery top-up payment. | Open |
 | 4.11 | **Kitchen pin labelled "Your door".** The marker title on the Settings map is fixed text. | Open |
-| 4.12a | **Blank switch segment in dark mode.** On the deployed home page in dark mode, one segment of the Delivery/Pickup switch shows as a blank white block (seen 2026-12-06). Phase 5 restyle. | Open |
 | 4.12 | **Walk-through leftovers.** Local `webhook_events` (`delivery:mock`), jobs and rate-limit rows from the walk-through are left for the daily retention job. | Open |
 
 ### Rulings
