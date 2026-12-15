@@ -16,6 +16,8 @@ export type ServerEnv = {
   deliveryProvider: 'mock' | null;
   /** 'fake' answers addresses offline (local only); otherwise OpenStreetMap Nominatim. */
   geocoder: 'nominatim' | 'fake';
+  /** Search-engine ownership tokens (FR-44); null until the owner adds them. */
+  siteVerification: { google: string | null; bing: string | null };
   /**
    * Showcase deploy without Paystack (owner-approved 2026-12-06): the fake checkout runs on a
    * deployed preview. Never in production.
@@ -39,6 +41,8 @@ const schema = z.object({
   DEMO_MODE: z.enum(['1', '']).optional(),
   /** Set by Vercel on every deploy (host only, no scheme). */
   VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
+  GOOGLE_SITE_VERIFICATION: z.string().optional(),
+  BING_SITE_VERIFICATION: z.string().optional(),
 });
 
 /** Pure: validates raw env values (spec NFR-S4, E21). Throws with a readable message. */
@@ -75,6 +79,7 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ServerE
     alerts,
     deliveryProvider: e.DELIVERY_PROVIDER ?? null,
     geocoder: e.GEOCODER === 'fake' && e.APP_ENV === 'local' ? 'fake' : 'nominatim',
+    siteVerification: { google: e.GOOGLE_SITE_VERIFICATION ?? null, bing: e.BING_SITE_VERIFICATION ?? null },
     demo,
   };
 }
