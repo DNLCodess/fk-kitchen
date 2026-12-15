@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
   // Menu photos are uploaded by the owner to Supabase Storage (public bucket menu-photos).
   images: supabaseUrl ? { remotePatterns: [new URL(`${supabaseUrl}/storage/v1/object/public/menu-photos/**`)] } : undefined,
   partialPrefetching: true,
+  // Changed menu/blog slugs are rare (slugs are preserved on rename), so this starts empty.
+  // To 301 an old URL, add e.g. { source: '/menu/old-slug', destination: '/menu/new-slug', permanent: true }.
+  async redirects() {
+    return [];
+  },
   turbopack: {
     rules: {
       "*.css": {
