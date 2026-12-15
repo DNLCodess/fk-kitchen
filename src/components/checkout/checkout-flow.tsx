@@ -9,6 +9,7 @@ import { normalizeNigerianPhone, whatsappLink } from '@/lib/phone';
 import type { MenuItem } from '@/server/catalog/types';
 import type { Breakdown, CheckoutError, CheckoutResult } from '@/server/checkout/checkout';
 import { CHECKOUT_ATTEMPT_KEY, clearCheckoutAttempt, clearPending, readPending, savePending, type PendingPayment } from '@/components/payment/storage';
+import { trackEvent } from '@/lib/analytics';
 import { BreakdownTable } from './breakdown';
 import { DeliveryStep, type DeliveryChoice, type LocateResult, type QuoteResult } from './delivery-step';
 
@@ -82,6 +83,11 @@ export function CheckoutFlow({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read device storage once after mount
     setInProgress(readPending());
+  }, []);
+
+  // Conversion event: the customer reached checkout (FR-44).
+  useEffect(() => {
+    trackEvent('begin_checkout');
   }, []);
 
   const { orderable, unavailable } = cartLines(cart, menu);

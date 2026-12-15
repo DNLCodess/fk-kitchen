@@ -7,6 +7,7 @@ import { whatsappLink } from '@/lib/phone';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import type { TrackingView } from '@/server/tracking/view-model';
 import { checkPaymentAction, pendingStatusAction } from '@/app/(public)/track/actions';
+import { trackEvent } from '@/lib/analytics';
 import { DeliveryPanel } from './delivery-panel';
 
 const DELIVERY_REFRESH_MS = 30_000;
@@ -84,6 +85,19 @@ export function TrackStatus({
   const started = useRef(0);
   const pollFor = useRef(POLL_FOR_MS);
   const [now, setNow] = useState(() => Date.now());
+
+  // Conversion event: fire once when an order first shows as paid (FR-44).
+  useEffect(() => {
+    if (view.paymentState !== 'paid') return;
+    const key = `fk-purchase:${view.ref}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    trackEvent('purchase', { ref: view.ref });
+  }, [view.paymentState, view.ref]);
 
   // The waiting timer for slow transfers (spec E53).
   useEffect(() => {
