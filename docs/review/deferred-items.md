@@ -148,6 +148,10 @@ The final review's minor findings (items 7–19 in its report) have all been fix
 | 5.3 | **Contact map is the interactive pin map.** `/contact` reuses `PinMap` (draggable pin, hardcoded "Your door" title from 4.11) via a no-op wrapper, not a true read-only display map. | Open |
 | 5.4 | **Blog articles are first-draft copy.** The three starter articles and the About story are placeholders written from the spec, for the owner to replace (see S12). | Open |
 | 5.5 | **`purchase` event fires client-side on first paid view**, deduped per order ref in `localStorage`. Clearing storage or a new device could re-count a revisit; acceptable for a conversion signal. | Open |
+| 5.13 | **Indexable `/menu/[slug]` pages have no site chrome.** They render a bare `<main>` with a back chevron, no `SiteHeader`/footer and no visible breadcrumb (it exists only in JSON-LD). Pre-existing phase-3 design; weakens internal linking for an indexable landing page. (Final review.) | Open |
+| 5.14 | **Blog post date is plain text, not `<time dateTime>`.** `datePublished` in JSON-LD is correct; the visible date should use `<time>` for semantics/a11y. (Final review.) | Open |
+| 5.15 | **LocalBusiness JSON-LD `url` is `/` on both home and `/contact`.** Harmless (same entity, canonical page is home), noted for completeness. (Final review.) | Open |
+| 5.16 | **`jsonld.ts` menu-item `image` fallback assumes `image_path` is a full public URL** (it is — `catalog.ts`), not a bare storage path. If a future migration ever stores bare paths, the JSON-LD image would become an invalid relative URL. (Final review.) | Open |
 
 ### Rulings
 

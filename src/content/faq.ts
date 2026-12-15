@@ -7,7 +7,7 @@
 export const FAQ: { q: string; a: string }[] = [
   {
     q: 'Where do you deliver moinmoin in Ibadan?',
-    a: 'Anywhere within 10km of Old Ife Road, including Bodija, Agodi and Challenge and the nearby neighbourhoods. Enter your address at checkout to see the exact price and time.',
+    a: 'Across Ibadan, in the area around our kitchen on Old Ife Road — including Bodija, Agodi and Challenge and the nearby neighbourhoods. Enter your address at checkout to see the exact price and whether we reach you.',
   },
   {
     q: 'How much does delivery cost?',
