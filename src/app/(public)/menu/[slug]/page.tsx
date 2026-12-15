@@ -7,6 +7,7 @@ import { MenuPhoto } from '@/components/menu/menu-photo';
 import { formatNaira } from '@/lib/money';
 import { seoDescription, seoTitle } from '@/server/catalog/seo';
 import { JsonLd } from '@/components/seo/json-ld';
+import { ShareButton } from '@/components/site/share-button';
 import { breadcrumbJsonLd, menuItemJsonLd } from '@/server/seo/jsonld';
 import { withFullStop } from '@/lib/store-copy';
 import { getMenu, getMenuItem, getStoreSettings } from '@/server/catalog/menu';
@@ -72,6 +73,9 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
         <h1 className="mt-2.5 mb-1 text-[30px] leading-tight">{item.name} moinmoin</h1>
         <p className="text-xl font-semibold">{formatNaira(item.priceKobo)}</p>
         {item.description && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{withFullStop(item.description)} Steamed in leaves the Ibadan way.</p>}
+        <div className="mt-3">
+          <ShareButton url={`/menu/${item.slug}`} title={`${item.name} moinmoin — FK Kitchen`} />
+        </div>
       </div>
       <Suspense fallback={null}>
         <ItemAddBarNow item={item} menu={menu} settings={settings} />

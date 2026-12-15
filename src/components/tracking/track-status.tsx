@@ -9,6 +9,7 @@ import type { TrackingView } from '@/server/tracking/view-model';
 import { checkPaymentAction, pendingStatusAction } from '@/app/(public)/track/actions';
 import { trackEvent } from '@/lib/analytics';
 import { DeliveryPanel } from './delivery-panel';
+import { PostDelivery } from './post-delivery';
 
 const DELIVERY_REFRESH_MS = 30_000;
 const postJson = async (url: string, body: unknown = {}) =>
@@ -271,6 +272,10 @@ export function TrackStatus({
           <div className="flex justify-between pt-1 text-[16px] font-semibold text-ink"><dt>Total</dt><dd>{formatNaira(view.breakdown.totalKobo)}</dd></div>
         </dl>
       </section>
+
+      {(view.status === 'delivered' || view.status === 'picked_up') && (
+        <PostDelivery shareUrl="/menu" reviewUrl={process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL} />
+      )}
 
       <a href={wa} className="flex h-12 items-center justify-center rounded-xl border-[1.5px] border-forest px-5 text-[15px] font-semibold whitespace-nowrap text-forest">
         Message us on WhatsApp
