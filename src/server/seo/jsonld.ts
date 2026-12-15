@@ -1,6 +1,7 @@
 import { BUSINESS, absoluteUrl } from '@/lib/site';
 import { seoDescription } from '@/server/catalog/seo';
 import type { MenuItem, StoreSettings } from '@/server/catalog/types';
+import type { Post } from '@/server/blog/posts';
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -75,6 +76,23 @@ export function menuJsonLd(items: MenuItem[]): Record<string, unknown> {
         hasMenuItem: items.map(menuItemNode),
       },
     ],
+  };
+}
+
+/** The blog index as a `Blog` with each article (FR-39). */
+export function blogJsonLd(posts: Post[]): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Blog',
+    name: `${BUSINESS.name} journal`,
+    url: absoluteUrl('/blog'),
+    blogPost: posts.map((post) => ({
+      '@type': 'BlogPosting',
+      headline: post.title,
+      description: post.description,
+      datePublished: post.date,
+      url: absoluteUrl(`/blog/${post.slug}`),
+    })),
   };
 }
 
