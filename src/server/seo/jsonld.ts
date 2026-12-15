@@ -96,6 +96,21 @@ export function blogJsonLd(posts: Post[]): Record<string, unknown> {
   };
 }
 
+/** A single blog article (FR-39). */
+export function articleJsonLd(post: Post): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: post.title,
+    description: post.description,
+    datePublished: post.date,
+    author: { '@type': 'Organization', name: BUSINESS.name },
+    publisher: { '@type': 'Organization', name: BUSINESS.name },
+    mainEntityOfPage: absoluteUrl(`/blog/${post.slug}`),
+    image: absoluteUrl('/opengraph-image'),
+  };
+}
+
 /** FAQ rich-result structured data (FR-39). */
 export function faqJsonLd(faq: { q: string; a: string }[]): Record<string, unknown> {
   return {
