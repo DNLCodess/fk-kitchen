@@ -14,7 +14,8 @@ _Last updated 2026-12-15._
 
 - `main` still holds only the starting scaffold.
 - The last full run on `phase-4-delivery` passed lint, typecheck, unit (508), integration (204) and build.
-- Phase 5 adds the SEO layer and marketing pages (metadata, JSON-LD, sitemap/robots, OG images, `/about` `/delivery` `/faq` `/contact`, an MDX `/blog`, Vercel analytics, tracking review/reorder/share). Local gate green: lint, typecheck, unit (560), build, and `pnpm perf` (shared first-load JS 129.6 KB, under the 130 KB budget). Integration tests still to run on this branch.
+- Phase 5 adds the SEO layer and marketing pages (metadata, JSON-LD, sitemap/robots, OG images, `/about` `/delivery` `/faq` `/contact`, an MDX `/blog`, Vercel analytics, tracking review/reorder/share). Local gate: lint, typecheck, unit (561), build, and `pnpm perf` (shared first-load JS 129.6 KB, under the 130 KB budget) all green. A fresh whole-branch review on Opus found no Critical; its one actionable Important (a hardcoded FAQ radius) was fixed test-first.
+- Integration: **203/205**. The 2 failures are store-hours tests broken by the S10 showcase hours in the shared live DB (`open 00:00 / close 23:59`), not Phase 5 — see deferred item 5.17. They pass once S10 restores 09:00–17:00 at launch.
 
 ## Live showcase
 
