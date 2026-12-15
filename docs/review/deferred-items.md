@@ -28,6 +28,10 @@ Everything we chose not to fix during a phase, however small, so that we can rev
 | S9 | In Settings → Delivery, set the kitchen's exact map pin and your own-rider prices by distance, then switch delivery on. | Setup |
 | S10 | **Before launch, undo the showcase deploy setup.** On 2026-12-06, https://fk-kitchen.vercel.app was deployed from `phase-4-delivery` as a showcase, with Vercel Production set to `APP_ENV=preview` and `DEMO_MODE=1`. In that mode the fake "Pay successfully" checkout works, so anyone with the link can create fake paid orders. They are tagged `preview` and kept off a production board, but they sit in the shared database. The automated security review flagged this (high), and the owner approved it knowingly. At launch: remove `DEMO_MODE`, set `APP_ENV=production` with the live Paystack key, `SITE_URL`, the receipt inbox and the Resend keys, and delete `preview` test orders. Also set the real opening hours: they were changed from 09:00–17:00 to 00:00–23:59 for the showcase. | Setup |
 | S11 | **Unused secret in Vercel.** The project also has a `DB_PASSWORD` variable that the app doesn't use. Remove it. | Setup |
+| S12 | **Real content and photos (phase 5).** Replace the placeholder About story and the blog articles' first-draft copy, write the real FAQ answers, and upload genuine food/kitchen/hero photos (stock photos hurt trust and SEO). The public pages ship with placeholders and photo fallbacks until then. | Setup |
+| S13 | **Google review link (phase 5).** Set `NEXT_PUBLIC_GOOGLE_REVIEW_URL` to the Google Business Profile review form. The tracking page's "Leave a Google review" ask appears only once this is set. | Setup |
+| S14 | **Search-engine verification + sitemap (phase 5).** Set `GOOGLE_SITE_VERIFICATION` and `BING_SITE_VERIFICATION`, verify the site in Google Search Console and Bing Webmaster Tools, then submit `https://<domain>/sitemap.xml`. Create and verify the Google Business Profile with the same name/address/phone as the footer and JSON-LD. | Setup |
+| S15 | **Domain (phase 5).** Choose the domain and set `SITE_URL`; canonicals, Open Graph and the sitemap all build from it (production refuses to start without it). | Setup |
 | S7 | GitHub Actions is permanently billing-locked, so CI has been removed. Checks run locally: `pnpm lint`, `typecheck`, `test`, `test:int`, `build`. Restore a workflow if billing is ever fixed. | Ruling |
 
 ---
@@ -130,4 +134,30 @@ The final review's minor findings (items 7–19 in its report) have all been fix
 | 4.22 | **Tracking page privacy.** It shows the rider's name and phone, never the customer's address. | Ruling |
 | 4.23 | **Test seams.** `pollDeliveries` and `reconcileTopUps` take `orderIds`/`providerFor`, so integration tests touch only their own rows. | Ruling |
 | 4.24 | **Walk-through fixes without automated tests.** The map no longer covers overlays (`isolate`), and `createServerSupabase` awaits `connection()`. Both were checked in the browser only. | Ruling |
+
+---
+
+## Phase 5: Immersive public site and SEO (PR #5)
+
+### Deferred minors (final review and walk-through)
+
+| # | Item | Status |
+| --- | --- | --- |
+| 5.1 | **No Lighthouse/CWV CI gate.** GitHub Actions is billing-locked and Turbopack emits no app-build-manifest, so the per-route Lighthouse/Core-Web-Vitals budget of FR-38/NFR-P1 can't be enforced in CI. `pnpm perf` asserts only the shared first-load JS (129.6 KB, just under the 130 KB budget). Per-route Lighthouse is a manual pre-launch check against `pnpm start`. | Open |
+| 5.2 | **Shared first-load JS is at the budget edge.** 129.6 KB gzipped vs the 130 KB NFR-P1 limit — adding client JS will breach it. Re-check before launch. | Open |
+| 5.3 | **Contact map is the interactive pin map.** `/contact` reuses `PinMap` (draggable pin, hardcoded "Your door" title from 4.11) via a no-op wrapper, not a true read-only display map. | Open |
+| 5.4 | **Blog articles are first-draft copy.** The three starter articles and the About story are placeholders written from the spec, for the owner to replace (see S12). | Open |
+| 5.5 | **`purchase` event fires client-side on first paid view**, deduped per order ref in `localStorage`. Clearing storage or a new device could re-count a revisit; acceptable for a conversion signal. | Open |
+
+### Rulings
+
+| # | Item | Status |
+| --- | --- | --- |
+| 5.6 | **Immersive look pre-built.** Theming, fonts, and the brand components (Logo, LogoIntro, Leaf, Roofs, Hero, CartBar, MenuRow, timeline) already existed from phases 1–4, as did menu-item SEO (FR-43). Phase 5 added the SEO layer and content pages over them, not a re-theme. | Ruling |
+| 5.7 | **New `/menu` route.** The menu listing lived only on the home page; FR-40 requires an indexable `/menu`, so one was created. Static JSON-LD + heading + full item list prerender; only the open/closed ordering state streams inside `<Suspense>`. | Ruling |
+| 5.8 | **Analytics = Vercel Web Analytics + Speed Insights** (cookieless, no consent banner; S-A). Conversion events: `add_to_cart`, `begin_checkout`, `purchase`, with no PII in props. | Ruling |
+| 5.9 | **OG images** show item name + price on the brand background (no item photo, to avoid remote fetches in satori); price shown as "NGN" since the default font has no ₦ glyph and the build runs offline. | Ruling |
+| 5.10 | **Reorder = "Order again" link to `/menu`**, not a cart re-fill: the tracking view stores name snapshots, not live menu-item ids. Tracking share targets `/menu`, never the private tracking token. | Ruling |
+| 5.11 | **Blog frontmatter via `gray-matter` + `fs`** for listing metadata (unit-testable); bodies render via dynamic `.mdx` import with `@next/mdx` + `remark-frontmatter`. | Ruling |
+| 5.12 | **FAQ accordion is native `<details>/<summary>`** — zero client JS, accessible, and every Q&A is in the server HTML for the FAQPage rich result. | Ruling |
 

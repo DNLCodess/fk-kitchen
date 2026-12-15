@@ -9,10 +9,12 @@ _Last updated 2026-12-15._
 | 1 Foundation (database, business rules, menu and cart) | `phase-1-foundation` | #1 → `main` | open, not merged |
 | 2 Checkout and Paystack | `phase-2-checkout` | #2 → #1 | open, not merged |
 | 3 Owner dashboard | `phase-3-owner` | #3 → #2 | open, not merged |
-| 4 Delivery | `phase-4-delivery` | #4 → #3 | open, not merged; **the current branch, holding all four phases** |
+| 4 Delivery | `phase-4-delivery` | #4 → #3 | open, not merged |
+| 5 Immersive public site and SEO | `phase-5-public-site-seo` | #5 → #4 | **the current branch, holding all five phases**; in review |
 
 - `main` still holds only the starting scaffold.
 - The last full run on `phase-4-delivery` passed lint, typecheck, unit (508), integration (204) and build.
+- Phase 5 adds the SEO layer and marketing pages (metadata, JSON-LD, sitemap/robots, OG images, `/about` `/delivery` `/faq` `/contact`, an MDX `/blog`, Vercel analytics, tracking review/reorder/share). Local gate green: lint, typecheck, unit (560), build, and `pnpm perf` (shared first-load JS 129.6 KB, under the 130 KB budget). Integration tests still to run on this branch.
 
 ## Live showcase
 
@@ -37,9 +39,9 @@ vercel deploy --prod --yes --force
 
 ## Next
 
-- **Phase 5: immersive public site and SEO.** Brand theming, custom hero, menu and cart components, SEO pages, JSON-LD, sitemap, OG images, blog, analytics. It needs the domain, photos and logo.
+- **Phase 5 (done, in review): immersive public site and SEO.** Plan: `docs/superpowers/plans/2026-12-15-05-public-site-seo.md`. Owner still owes the domain, photos, the Google review link and the verification tokens (deferred items S12–S15); the pages ship with placeholders until then.
 - **Phase 6: hardening and launch.** Sentry, logs, backups and a restore drill, PII anonymisation, CSP, the full e2e suite, and the launch checklist (turn off the showcase setup).
-- Each phase starts with the `writing-plans` skill against `docs/superpowers/plans/2026-11-29-00-roadmap.md` and the spec. Branch it from `phase-4-delivery`, or from `main` once the stack is merged.
+- Each phase starts with the `writing-plans` skill against `docs/superpowers/plans/2026-11-29-00-roadmap.md` and the spec. Branch phase 6 from `phase-5-public-site-seo`, or from `main` once the stack is merged.
 
 ## Continuing in a terminal
 

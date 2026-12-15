@@ -15,7 +15,8 @@
     "db:push": "dotenv -e .env.local -- sh -c \"supabase db push --db-url \\\"$SUPABASE_DB_URL\\\" --include-seed\"",
     "prepare": "git config core.hooksPath .githooks || true",
     "jobs:tick": "dotenv -e .env.local -e .env -- node scripts/jobs-tick.ts",
-    "owner:create": "dotenv -e .env.local -e .env -- node scripts/create-owner.ts"
+    "owner:create": "dotenv -e .env.local -e .env -- node scripts/create-owner.ts",
+    "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@mdx-js/loader": "^3.1.1",
