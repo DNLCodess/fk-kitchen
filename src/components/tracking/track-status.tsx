@@ -6,7 +6,14 @@ import { formatNaira } from '@/lib/money';
 import { whatsappLink } from '@/lib/phone';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import type { TrackingView } from '@/server/tracking/view-model';
-import { checkPaymentAction } from '@/app/(public)/track/actions';
+import { checkPaymentAction, pendingStatusAction } from '@/app/(public)/track/actions';
+import { trackEvent } from '@/lib/analytics';
+import { DeliveryPanel } from './delivery-panel';
+import { PostDelivery } from './post-delivery';
+
+const DELIVERY_REFRESH_MS = 30_000;
+const postJson = async (url: string, body: unknown = {}) =>
+  (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<Record<string, unknown>>;
 
 const POLL_MS = 10_000;
 const POLL_FOR_MS = 10 * 60_000;
@@ -63,17 +70,35 @@ export function TrackStatus({
   token,
   initial,
   check = checkPaymentAction,
+  refresh = pendingStatusAction,
 }: {
   token: string;
   initial: TrackingView;
   check?: (token: string) => Promise<TrackingView | null>;
+  /** Re-read the order without verifying payment (delivery progress). */
+  refresh?: (token: string) => Promise<TrackingView | null>;
 }) {
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [view, setView] = useState(initial);
   const [polling, setPolling] = useState(false);
   const [checking, setChecking] = useState(false);
   const started = useRef(0);
   const pollFor = useRef(POLL_FOR_MS);
   const [now, setNow] = useState(() => Date.now());
+
+  // Conversion event: fire once when an order first shows as paid (FR-44).
+  useEffect(() => {
+    if (view.paymentState !== 'paid') return;
+    const key = `fk-purchase:${view.ref}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    trackEvent('purchase', { ref: view.ref });
+  }, [view.paymentState, view.ref]);
 
   // The waiting timer for slow transfers (spec E53).
   useEffect(() => {
@@ -120,6 +145,38 @@ export function TrackStatus({
       setChecking(false);
       setPolling(true);
     }
+  };
+
+  // Rider updates (FR-19): refresh while a delivery is under way.
+  const deliveryActive = view.paymentState === 'paid' && view.fulfillment === 'delivery' && ['paid', 'preparing', 'ready', 'out_for_delivery'].includes(view.status);
+  useEffect(() => {
+    if (!deliveryActive) return;
+    const id = setInterval(async () => {
+      try {
+        const next = await refresh(token);
+        if (next) setView(next);
+      } catch {
+        // try again next time
+      }
+    }, DELIVERY_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [deliveryActive, refresh, token]);
+
+  const topUp = async () => {
+    setDeliveryBusy(true);
+    setDeliveryError(null);
+    const r = await postJson(`/api/orders/${token}/top-up`).catch((): Record<string, unknown> => ({ ok: false }));
+    if (r.ok && typeof r.authorizationUrl === 'string') return window.location.assign(r.authorizationUrl);
+    setDeliveryBusy(false);
+    setDeliveryError("We couldn't open Paystack. Try again in a moment, or message us.");
+  };
+  const choose = async (choice: 'pickup' | 'refund') => {
+    setDeliveryBusy(true);
+    setDeliveryError(null);
+    const r = await postJson(`/api/orders/${token}/delivery-choice`, { choice }).catch((): Record<string, unknown> => ({ ok: false }));
+    setDeliveryBusy(false);
+    if (r.ok && r.order) setView(r.order as TrackingView);
+    else setDeliveryError('That choice is no longer available. Refresh the page, or message us.');
   };
 
   const steps = STEPS[view.fulfillment];
@@ -186,6 +243,15 @@ export function TrackStatus({
         </ol>
       )}
 
+      {view.paymentState === 'paid' && view.status !== 'cancelled' && view.fulfillment === 'delivery' && (
+        <DeliveryPanel delivery={view.delivery} actionRequired={view.actionRequired} onTopUp={topUp} onChoice={choose} busy={deliveryBusy} />
+      )}
+      {deliveryError && (
+        <p role="alert" className="text-[14px] text-[var(--danger)]">
+          {deliveryError}
+        </p>
+      )}
+
       <section aria-label="Receipt" className="rounded-2xl border border-line p-4">
         <ul className="space-y-1.5 text-[15px]">
           {view.items.map((i) => (
@@ -206,6 +272,10 @@ export function TrackStatus({
           <div className="flex justify-between pt-1 text-[16px] font-semibold text-ink"><dt>Total</dt><dd>{formatNaira(view.breakdown.totalKobo)}</dd></div>
         </dl>
       </section>
+
+      {(view.status === 'delivered' || view.status === 'picked_up') && (
+        <PostDelivery shareUrl="/menu" reviewUrl={process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL} />
+      )}
 
       <a href={wa} className="flex h-12 items-center justify-center rounded-xl border-[1.5px] border-forest px-5 text-[15px] font-semibold whitespace-nowrap text-forest">
         Message us on WhatsApp

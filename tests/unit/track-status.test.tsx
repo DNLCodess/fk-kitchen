@@ -10,7 +10,7 @@ const view = (over: Partial<TrackingView> = {}): TrackingView => ({
   items: [{ name: 'Egg & Fish', qty: 2, lineTotalKobo: 180000 }],
   breakdown: { subtotalKobo: 180000, deliveryFeeKobo: 0, processingFeeKobo: 2843, totalKobo: 182843 },
   timeline: [{ status: 'pending_payment', at: '2026-12-01T10:00:00Z' }],
-  kitchenPhone: '+2349059445993', authorizationUrl: 'https://checkout.paystack.com/x', ...over,
+  kitchenPhone: '+2349059445993', authorizationUrl: 'https://checkout.paystack.com/x', delivery: null, actionRequired: null, ...over,
 });
 afterEach(cleanup);
 

@@ -8,7 +8,7 @@ import type { BoardOrder } from '@/server/admin/orders';
 
 const o = (id: string, status: BoardOrder['status'] = 'paid'): BoardOrder => ({
   id, ref: `FK-${id}`, status, version: 1, fulfillment: 'pickup', createdAt: '2026-12-01T10:00:00Z', paidAt: '2026-12-01T10:01:00Z',
-  items: [{ name: 'Fish', qty: 2 }], totalKobo: 101523, customerName: 'Ade', customerPhone: '+2349059445993', attention: null, attentionNote: null,
+  items: [{ name: 'Fish', qty: 2 }], totalKobo: 101523, customerName: 'Ade', customerPhone: '+2349059445993', attention: null, attentionNote: null, delivery: null,
 });
 beforeEach(() => localStorage.clear());
 afterEach(() => {

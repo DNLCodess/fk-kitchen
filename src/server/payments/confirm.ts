@@ -8,6 +8,7 @@ import type { Database } from '@/lib/supabase/database.types';
 import { transitionOrder } from '@/server/orders/transition';
 import type { OrderStatus } from '@/server/orders/state-machine';
 import { raiseAlert } from '@/server/alerts/alerts';
+import { applyTopUp, enqueueBooking } from '@/server/delivery/booking';
 import type { VerifiedTransaction } from './paystack/types';
 
 type Db = SupabaseClient<Database>;
@@ -51,6 +52,13 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
     return { outcome: 'mismatch' };
   }
 
+  // A delivery top-up (§11.4) never changes the order's status: it releases the held booking.
+  if (pay.kind === 'top_up') {
+    // Only the confirmation that flips the payment acts on it: webhook and verify can both arrive.
+    if (await markPaymentSuccess(db, pay.id, tx, via, raw)) await applyTopUp(pay.order_id, pay.id);
+    return { outcome: 'paid' };
+  }
+
   // Up to two attempts: a version conflict from another writer means re-read and decide again.
   for (let attempt = 0; attempt < 2; attempt++) {
     const { data: order } = await db.from('orders').select('id, status, version, fulfillment').eq('id', pay.order_id).single();
@@ -79,13 +87,16 @@ export async function applyVerification(tx: VerifiedTransaction, via: VerifyVia,
       return { outcome: 'late_paid' };
     }
     await flagPossibleDuplicate(db, order!.id);
+    // FR-18: book the rider as soon as payment is confirmed (§11 step 3).
+    if (order!.fulfillment === 'delivery') await enqueueBooking(order!.id);
     return { outcome: 'paid' };
   }
   return { outcome: 'already_paid' };
 }
 
-async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransaction, via: VerifyVia, raw: never) {
-  await db
+/** Record the success; true only for the call that changed it. */
+async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransaction, via: VerifyVia, raw: never): Promise<boolean> {
+  const { data } = await db
     .from('payments')
     .update({
       status: 'success',
@@ -96,7 +107,9 @@ async function markPaymentSuccess(db: Db, paymentId: string, tx: VerifiedTransac
       raw,
     })
     .eq('id', paymentId)
-    .neq('status', 'success');
+    .neq('status', 'success')
+    .select('id');
+  return Boolean(data?.length);
 }
 
 /** E50: a second paid order for the same phone and identical cart within 60 minutes. */

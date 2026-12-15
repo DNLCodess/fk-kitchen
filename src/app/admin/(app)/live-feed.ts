@@ -17,6 +17,8 @@ export function liveFeed(env: string): BoardFeed {
       const channel = supabase
         .channel(`board-${env}-${Date.now()}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `env=eq.${env}` }, onChange)
+        // Rider updates (status, name) change the cards without touching the order row.
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, onChange)
         .subscribe((status) => onStatus(status === 'SUBSCRIBED' ? 'live' : status === 'CLOSED' ? 'offline' : 'reconnecting'));
       return () => void supabase.removeChannel(channel);
     },

@@ -9,6 +9,8 @@ import { timeOf } from './labels';
 /** One order on the board: big ref, items, one big action (mockup screens-4). */
 export function OrderCard({ order, busy, onAdvance, isNew }: { order: BoardOrder; busy: boolean; onAdvance: () => void; isNew?: boolean }) {
   const next = nextAction(order);
+  // E25: the rider is on the way before the food is ready.
+  const arriving = order.delivery?.status === 'rider_assigned' && (order.status === 'paid' || order.status === 'preparing');
   return (
     <article
       aria-label={`Order ${order.ref}`}
@@ -30,6 +32,11 @@ export function OrderCard({ order, busy, onAdvance, isNew }: { order: BoardOrder
       <p className="mb-3 text-[16px] text-[var(--owner-ink-2)]">
         {order.customerName} · {order.fulfillment === 'pickup' ? 'Pickup' : 'Delivery'} · {formatNaira(order.totalKobo)}
       </p>
+      {arriving && (
+        <p className="mb-3 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[17px] font-semibold text-[#4A2E00]">
+          Rider arriving{order.delivery?.riderName ? ` · ${order.delivery.riderName}` : ''}
+        </p>
+      )}
       {next && (
         <button
           type="button"

@@ -1,5 +1,8 @@
 import 'server-only';
 import { normalizeNigerianPhone } from '@/lib/phone';
+import { computeTotals } from '@/lib/paystack-fee';
+import type { NormalizedStatus } from '@/server/delivery/types';
+import { reconcileTopUps } from '@/server/payments/reconcile';
 import { verifyOrderPayment } from '@/server/payments/verify-order';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { OrderStatus } from '@/server/orders/state-machine';
@@ -40,6 +43,8 @@ export async function verifyForCustomer(token: string): Promise<void> {
   if (!limit.ok) return;
   try {
     await verifyOrderPayment(orderId, 'verify');
+    // A delivery top-up the customer just paid (review I6).
+    await reconcileTopUps(new Date(), { orderIds: [orderId], minAgeMs: 0 });
   } catch (e) {
     console.error('[track] verify failed', e instanceof Error ? e.message : e);
   }
@@ -51,7 +56,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
   const { data: o } = await db
     .from('orders')
     .select(
-      'id, public_ref, status, fulfillment, created_at, paid_at, subtotal_kobo, delivery_fee_kobo, processing_fee_kobo, total_kobo, order_items(name_snapshot, quantity, line_total_kobo), payments(kind, status, authorization_url), order_events(to_status, created_at)',
+      'id, public_ref, status, fulfillment, created_at, paid_at, subtotal_kobo, delivery_fee_kobo, processing_fee_kobo, total_kobo, order_items(name_snapshot, quantity, line_total_kobo), payments(kind, status, authorization_url), order_events(to_status, created_at), deliveries(status, rider_name, rider_phone, tracking_url, quoted_fee_kobo, pending_fee_kobo, created_at)',
     )
     .eq('id', (await orderIdForToken(token)) ?? '00000000-0000-0000-0000-000000000000')
     .maybeSingle();
@@ -59,6 +64,8 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
   const { data: s } = await db.from('store_settings').select('kitchen_phone').single();
   const pay = o.payments.find((p) => p.kind === 'order') ?? null;
   const state = paymentState(o.status, pay?.status ?? null);
+  const d = o.fulfillment === 'delivery' ? ([...o.deliveries].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null) : null;
+  const held = d && d.pending_fee_kobo !== null && !['failed', 'cancelled'].includes(d.status);
   return {
     ref: o.public_ref,
     status: o.status,
@@ -78,6 +85,19 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
       .map((e) => ({ status: e.to_status as OrderStatus, at: e.created_at })),
     kitchenPhone: s?.kitchen_phone ?? '',
     authorizationUrl: state === 'awaiting' ? (pay?.authorization_url ?? null) : null,
+    delivery: d
+      ? { status: d.status as NormalizedStatus, rider: d.rider_name && d.rider_phone ? { name: d.rider_name, phone: d.rider_phone } : null, trackingUrl: d.tracking_url }
+      : null,
+    actionRequired: held
+      ? {
+          kind: o.deliveries.some((x) => x.status === 'failed') ? 'redelivery' : 'delivery_price_changed',
+          fromKobo: Number(d.quoted_fee_kobo),
+          toKobo: Number(d.pending_fee_kobo),
+          topUpKobo: computeTotals(0, Number(d.pending_fee_kobo) - Number(d.quoted_fee_kobo)).totalKobo,
+          refundKobo: Number(o.total_kobo) - Number(o.processing_fee_kobo),
+          pickupAllowed: o.status !== 'out_for_delivery',
+        }
+      : null,
   };
 }
 
@@ -102,6 +122,13 @@ export async function lookupOrder(input: { phone: string; ref: string }, ctx: { 
   const db = createAdminClient();
   const { data: o } = await db.from('orders').select('id').eq('public_ref', ref).eq('customer_phone', phone).maybeSingle();
   if (!o) return { found: false };
+  return { found: true, token: await issueAccessToken(o.id) };
+}
+
+/** A fresh tracking link for an order (lookup, or the owner sending it by WhatsApp). The original keeps working. */
+export async function issueAccessToken(orderId: string): Promise<string> {
+  const db = createAdminClient();
+  const o = { id: orderId };
   const { token, hash } = newTrackingToken();
   await db.from('order_access_tokens').insert({ token_hash: hash, order_id: o.id });
   // Keep only the newest few lookup links per order; older ones stop working.
@@ -112,5 +139,5 @@ export async function lookupOrder(input: { phone: string; ref: string }, ctx: { 
     .order('created_at', { ascending: false });
   const stale = (live ?? []).slice(MAX_LOOKUP_LINKS).map((t) => t.token_hash);
   if (stale.length) await db.from('order_access_tokens').delete().in('token_hash', stale);
-  return { found: true, token };
+  return token;
 }

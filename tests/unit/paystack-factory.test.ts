@@ -11,6 +11,7 @@ async function load(over: Record<string, string>) {
   vi.resetModules();
   vi.stubEnv('APP_ENV', '');
   vi.stubEnv('PAYSTACK_SECRET_KEY', '');
+  vi.stubEnv('DEMO_MODE', '');
   for (const [k, v] of Object.entries(env(over))) vi.stubEnv(k, v);
   return import('@/server/payments/paystack');
 }
@@ -30,5 +31,14 @@ describe('Paystack client selection', () => {
     expect(m.usingFakePaystack()).toBe(false);
     expect(m.paystackWebhookSecret()).toBe('sk_test_k');
     expect(m.getPaystackClient().constructor.name).toBe('HttpPaystackClient');
+  });
+  test('demo mode on a deployed preview uses the fake checkout (owner-approved showcase)', async () => {
+    const m = await load({ APP_ENV: 'preview', DEMO_MODE: '1' });
+    expect(m.usingFakePaystack()).toBe(true);
+    expect(m.getPaystackClient().constructor.name).toBe('FakePaystackClient');
+  });
+  test('demo mode with a real key still uses the real client', async () => {
+    const m = await load({ APP_ENV: 'preview', DEMO_MODE: '1', PAYSTACK_SECRET_KEY: 'sk_test_k' });
+    expect(m.usingFakePaystack()).toBe(false);
   });
 });

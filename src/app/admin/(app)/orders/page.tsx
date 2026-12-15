@@ -20,5 +20,5 @@ async function Orders() {
   await requireOwner();
   const [initial, settings, health] = await Promise.all([loadBoard(), getStoreSettingsFresh(), healthCheck()]);
   const issue = health.lines.find((l) => !l.ok && !l.text.startsWith('Automatic payment checks have not run yet'))?.text ?? null;
-  return <BoardClient initial={initial} accepting={settings.acceptingOrders} env={serverEnv().appEnv} healthIssue={issue} />;
+  return <BoardClient initial={initial} accepting={settings.acceptingOrders} env={serverEnv().appEnv} healthIssue={issue} deliveryEnabled={settings.deliveryEnabled} />;
 }

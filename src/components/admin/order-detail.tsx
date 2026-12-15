@@ -6,6 +6,7 @@ import { formatPhoneForDisplay, whatsappLink } from '@/lib/phone';
 import { nextAction } from '@/server/admin/next-action';
 import type { OrderDetail } from '@/server/admin/orders';
 import type { OrderStatus } from '@/server/orders/state-machine';
+import { AdminDeliveryPanel } from './delivery-panel';
 import { ATTENTION_LABEL, STATUS_LABEL, timeOf } from './labels';
 
 const CANCELLABLE: OrderStatus[] = ['paid', 'preparing', 'ready', 'out_for_delivery'];
@@ -16,12 +17,15 @@ export function OrderDetailView({
   onAdvance,
   onResolve,
   busy = false,
+  delivery,
 }: {
   order: OrderDetail;
   onAdvance: (to: OrderStatus, expectedVersion: number) => void;
   /** Clear the Needs-attention flag: 'cook' keeps a late payment as a normal order. */
   onResolve?: (action: 'dismiss' | 'cook') => void;
   busy?: boolean;
+  /** Delivery exception actions; the panel shows without them, read-only. */
+  delivery?: { onRetry: (mode: 'provider' | 'manual') => void; onPickup: () => void; onSendLink: () => void; onRedeliver: () => void };
 }) {
   const next = nextAction(order);
   const refunded = order.refunds.filter((r) => r.status !== 'failed').reduce((s, r) => s + r.amountKobo, 0);
@@ -54,6 +58,20 @@ export function OrderDetailView({
             </div>
           )}
         </div>
+      )}
+
+      {order.fulfillment === 'delivery' && (
+        <AdminDeliveryPanel
+          delivery={order.delivery}
+          dropoff={order.dropoff}
+          trackingUrl={order.trackingUrl}
+          attention={order.attention}
+          busy={busy}
+          onRetry={delivery?.onRetry ?? (() => {})}
+          onPickup={delivery?.onPickup ?? (() => {})}
+          onSendLink={delivery?.onSendLink ?? (() => {})}
+          onRedeliver={delivery?.onRedeliver ?? (() => {})}
+        />
       )}
 
       <section aria-label="Items" className="rounded-2xl border-[1.5px] border-line p-4">

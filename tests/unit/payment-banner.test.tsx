@@ -12,7 +12,7 @@ const token = 't'.repeat(43);
 const view = (paymentState: PaymentState): TrackingView => ({
   ref: 'FK-4M8D', status: paymentState === 'paid' ? 'paid' : paymentState === 'expired' ? 'expired' : 'pending_payment', paymentState,
   fulfillment: 'pickup', createdAt: '', paidAt: null, items: [], breakdown: { subtotalKobo: 0, deliveryFeeKobo: 0, processingFeeKobo: 0, totalKobo: 0 },
-  timeline: [], kitchenPhone: '+2349059445993', authorizationUrl: paymentState === 'awaiting' ? 'https://checkout.paystack.com/x' : null,
+  timeline: [], kitchenPhone: '+2349059445993', authorizationUrl: paymentState === 'awaiting' ? 'https://checkout.paystack.com/x' : null, delivery: null, actionRequired: null,
 });
 afterEach(() => {
   cleanup();

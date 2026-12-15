@@ -6,6 +6,9 @@ import { ItemAddBar } from '@/components/menu/item-add-bar';
 import { MenuPhoto } from '@/components/menu/menu-photo';
 import { formatNaira } from '@/lib/money';
 import { seoDescription, seoTitle } from '@/server/catalog/seo';
+import { JsonLd } from '@/components/seo/json-ld';
+import { ShareButton } from '@/components/site/share-button';
+import { breadcrumbJsonLd, menuItemJsonLd } from '@/server/seo/jsonld';
 import { withFullStop } from '@/lib/store-copy';
 import { getMenu, getMenuItem, getStoreSettings } from '@/server/catalog/menu';
 import type { MenuItem, StoreSettings } from '@/server/catalog/types';
@@ -20,10 +23,19 @@ export async function generateMetadata(props: PageProps<'/menu/[slug]'>): Promis
   const { slug } = await props.params;
   const item = await getMenuItem(slug);
   if (!item) return {};
+  const canonical = `/menu/${item.slug}`;
   return {
     title: seoTitle(item),
     description: seoDescription(item),
-    alternates: { canonical: `/menu/${item.slug}` },
+    alternates: { canonical },
+    openGraph: {
+      type: 'website',
+      title: seoTitle(item),
+      description: seoDescription(item),
+      url: canonical,
+      images: [`${canonical}/opengraph-image`],
+    },
+    twitter: { card: 'summary_large_image', title: seoTitle(item), description: seoDescription(item) },
   };
 }
 
@@ -34,6 +46,16 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
 
   return (
     <main className="mx-auto w-full max-w-xl pb-32">
+      <JsonLd
+        data={[
+          menuItemJsonLd(item),
+          breadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            { name: 'Menu', path: '/menu' },
+            { name: `${item.name} moinmoin`, path: `/menu/${item.slug}` },
+          ]),
+        ]}
+      />
       <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-white px-4 py-3.5">
         <Link href="/#menu" aria-label="Back to the menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-soft text-lg">
           ‹
@@ -51,6 +73,9 @@ export default async function MenuItemPage(props: PageProps<'/menu/[slug]'>) {
         <h1 className="mt-2.5 mb-1 text-[30px] leading-tight">{item.name} moinmoin</h1>
         <p className="text-xl font-semibold">{formatNaira(item.priceKobo)}</p>
         {item.description && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{withFullStop(item.description)} Steamed in leaves the Ibadan way.</p>}
+        <div className="mt-3">
+          <ShareButton url={`/menu/${item.slug}`} title={`${item.name} moinmoin — FK Kitchen`} />
+        </div>
       </div>
       <Suspense fallback={null}>
         <ItemAddBarNow item={item} menu={menu} settings={settings} />

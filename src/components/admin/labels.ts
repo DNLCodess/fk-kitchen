@@ -23,6 +23,7 @@ export const ATTENTION_LABEL: Record<string, string> = {
   rider_cancelled: 'Rider cancelled',
   dispute: 'Customer disputed the payment',
   refund_failed: 'Refund failed',
+  delivery_stale: 'No rider update',
 };
 
 export const timeOf = (iso: string) =>

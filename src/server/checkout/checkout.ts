@@ -6,6 +6,10 @@ import { computeTotals, type Totals } from '@/lib/paystack-fee';
 import { normalizeNigerianPhone } from '@/lib/phone';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getMenuFresh, getStoreSettingsFresh } from '@/server/catalog/fresh';
+import type { StoreSettings } from '@/server/catalog/types';
+import { priceDropoff } from '@/server/delivery/quote';
+import { getDeliveryProvider, kitchenPoint } from '@/server/delivery/registry';
+import type { DeliveryProvider } from '@/server/delivery/types';
 import { priceCart, type PricedLine } from '@/server/checkout/price-cart';
 import { getPaystackClient } from '@/server/payments/paystack';
 import { PaystackRejectedError, PaystackUnavailableError, type PaystackClient } from '@/server/payments/paystack/types';
@@ -21,7 +25,8 @@ export type CheckoutError =
   | { ok: false; error: 'STORE_CLOSED'; nextOpenAt: string | null }
   | { ok: false; error: 'ITEM_UNAVAILABLE'; itemIds: string[] }
   | { ok: false; error: 'PRICE_CHANGED'; breakdown: Breakdown }
-  | { ok: false; error: 'QUOTE_EXPIRED' }
+  /** The quote expired and the company's price changed: show `newQuote` and confirm (FR-9, §11.2). */
+  | { ok: false; error: 'QUOTE_EXPIRED'; newQuote?: NewQuote }
   | { ok: false; error: 'DELIVERY_UNAVAILABLE' }
   | { ok: false; error: 'LIMIT_EXCEEDED'; limit: 'per_item' | 'per_order' }
   | { ok: false; error: 'INVALID_INPUT'; fields: string[] }
@@ -34,9 +39,18 @@ export type CheckoutError =
 
 export type CheckoutSuccess = { ok: true; orderRef: string; trackingToken: string | null; authorizationUrl: string };
 export type CheckoutResult = CheckoutSuccess | CheckoutError;
-export type CheckoutCtx = { ip: string; now?: Date; paystack?: PaystackClient };
+export type NewQuote = { quoteId: string; feeKobo: number; etaMin: number; expiresAt: string };
+export type CheckoutCtx = {
+  ip: string;
+  now?: Date;
+  paystack?: PaystackClient;
+  /** Defaults to the live settings and the configured delivery company. */
+  settings?: StoreSettings;
+  delivery?: DeliveryProvider | null;
+};
+type Dropoff = { address: string; lat: number; lng: number };
 
-type Priced = { ok: true; breakdown: Breakdown; quote: { id: string; expiresAt: Date } | null } | CheckoutError;
+type Priced = { ok: true; breakdown: Breakdown; quote: { id: string; expiresAt: Date; dropoff: Dropoff } | null } | CheckoutError;
 
 /** A start older than this (well past Paystack's 10 s timeout) is treated as failed. */
 const STALE_START_SEC = 20;
@@ -50,9 +64,10 @@ const paymentReference = (orderRef: string) =>
 async function price(
   input: Pick<CheckoutInput, 'items' | 'fulfillment' | 'quoteId'>,
   now: Date,
+  deps: Pick<CheckoutCtx, 'settings' | 'delivery'> = {},
 ): Promise<Priced> {
   const db = createAdminClient();
-  const [settings, menu] = await Promise.all([getStoreSettingsFresh(), getMenuFresh()]);
+  const [settings, menu] = await Promise.all([deps.settings ?? getStoreSettingsFresh(), getMenuFresh()]);
 
   const state = getStoreState(now, settings);
   if (!state.isOpen) return { ok: false, error: 'STORE_CLOSED', nextOpenAt: state.nextOpenAt?.toISOString() ?? null };
@@ -71,17 +86,33 @@ async function price(
   }
 
   let deliveryFeeKobo = 0;
-  let quote: { id: string; expiresAt: Date } | null = null;
+  let quote: { id: string; expiresAt: Date; dropoff: Dropoff } | null = null;
   if (input.fulfillment === 'pickup') {
     if (!settings.pickupEnabled) return { ok: false, error: 'INVALID_INPUT', fields: ['fulfillment'] };
   } else {
     if (!settings.deliveryEnabled || !input.quoteId) return { ok: false, error: 'DELIVERY_UNAVAILABLE' };
-    const { data: q } = await db.from('delivery_quotes').select('id, fee_kobo, expires_at').eq('id', input.quoteId).maybeSingle();
+    const { data: q } = await db
+      .from('delivery_quotes')
+      .select('id, fee_kobo, expires_at, dropoff_address, dropoff_lat, dropoff_lng')
+      .eq('id', input.quoteId)
+      .maybeSingle();
     if (!q) return { ok: false, error: 'DELIVERY_UNAVAILABLE' };
-    const expiresAt = new Date(q.expires_at);
-    if (expiresAt <= now) return { ok: false, error: 'QUOTE_EXPIRED' };
+    // The dropoff always comes from the stored quote, never from the browser.
+    const dropoff = { address: q.dropoff_address, lat: q.dropoff_lat, lng: q.dropoff_lng };
     deliveryFeeKobo = Number(q.fee_kobo);
-    quote = { id: q.id, expiresAt };
+    quote = { id: q.id, expiresAt: new Date(q.expires_at), dropoff };
+    if (quote.expiresAt <= now) {
+      // Re-check at Pay (§11.2): a fresh quote at the same price is used silently; a new price is shown first.
+      const kitchen = kitchenPoint(settings);
+      const provider = deps.delivery === undefined ? getDeliveryProvider(settings) : deps.delivery;
+      if (!kitchen || !provider) return { ok: false, error: 'DELIVERY_UNAVAILABLE' };
+      const fresh = await priceDropoff(provider, kitchen, dropoff);
+      if (!fresh.ok) return { ok: false, error: 'DELIVERY_UNAVAILABLE' };
+      if (fresh.feeKobo !== deliveryFeeKobo) {
+        return { ok: false, error: 'QUOTE_EXPIRED', newQuote: { quoteId: fresh.quoteId, feeKobo: fresh.feeKobo, etaMin: fresh.etaMin, expiresAt: fresh.expiresAt } };
+      }
+      quote = { id: fresh.quoteId, expiresAt: new Date(fresh.expiresAt), dropoff };
+    }
   }
 
   return { ok: true, breakdown: { ...computeTotals(priced.subtotalKobo, deliveryFeeKobo), lines: priced.lines }, quote };
@@ -90,9 +121,12 @@ async function price(
 /** Breakdown for the review step (spec FR-8). */
 export async function previewCheckout(
   input: Pick<CheckoutInput, 'items' | 'fulfillment' | 'quoteId'>,
-  now = new Date(),
+  ctx: Pick<CheckoutCtx, 'ip' | 'now' | 'settings' | 'delivery'>,
 ): Promise<{ ok: true; breakdown: Breakdown } | CheckoutError> {
-  const r = await price(input, now);
+  // Public and uncached (two reads per call): throttled per IP (deferred phase 2 minor 2.6).
+  const limit = await rateLimit(`preview:ip:${ctx.ip}`, 30, 60);
+  if (!limit.ok) return { ok: false, error: 'RATE_LIMITED', retryAfterSec: limit.retryAfterSec };
+  const r = await price(input, ctx.now ?? new Date(), ctx);
   return r.ok ? { ok: true, breakdown: r.breakdown } : r;
 }
 
@@ -159,7 +193,7 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
   const phoneLimit = await rateLimit(`checkout:phone:${phone}`, 5, 60);
   if (!phoneLimit.ok) return { ok: false, error: 'RATE_LIMITED', retryAfterSec: phoneLimit.retryAfterSec };
 
-  const priced = await price(input, now);
+  const priced = await price(input, now, ctx);
   if (!priced.ok) return priced;
   const { breakdown, quote } = priced;
   if (input.expectedTotalKobo !== breakdown.totalKobo) return { ok: false, error: 'PRICE_CHANGED', breakdown };
@@ -180,7 +214,10 @@ export async function checkout(raw: unknown, ctx: CheckoutCtx): Promise<Checkout
           customer_phone: phone,
           customer_email: input.customer.email ?? null,
           fulfillment: input.fulfillment,
-          delivery_notes: input.deliveryNotes ?? null,
+          delivery_address: quote?.dropoff.address ?? null,
+          delivery_lat: quote?.dropoff.lat ?? null,
+          delivery_lng: quote?.dropoff.lng ?? null,
+          delivery_notes: input.fulfillment === 'delivery' ? (input.deliveryNotes ?? null) : null,
           quote_id: quote?.id ?? null,
           subtotal_kobo: breakdown.subtotalKobo,
           delivery_fee_kobo: breakdown.deliveryFeeKobo,

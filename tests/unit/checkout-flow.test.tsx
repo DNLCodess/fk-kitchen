@@ -3,6 +3,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CartProvider } from '@/components/cart/cart-provider';
 import { CheckoutFlow } from '@/components/checkout/checkout-flow';
+
+vi.mock('@/components/maps/lazy-pin-map', () => ({
+  LazyPinMap: ({ onPin }: { onPin: (p: { lat: number; lng: number }) => void }) => (
+    <button type="button" onClick={() => onPin({ lat: 7.44, lng: 3.92 })}>
+      Map
+    </button>
+  ),
+}));
 import { clearPending, readPending, savePending } from '@/components/payment/storage';
 import type { MenuItem } from '@/server/catalog/types';
 
@@ -153,5 +161,71 @@ describe('CheckoutFlow', () => {
     ui();
     fireEvent.click(await screen.findByRole('button', { name: 'Start a new order' }));
     expect(sessionStorage.getItem('fk-checkout-attempt')).toBeNull();
+  });
+
+  describe('delivery', () => {
+    const dBreakdown = (fee: number) => ({ ...breakdown(182843 + fee), deliveryFeeKobo: fee });
+    const locate = vi.fn(async () => ({ ok: true as const, point: { lat: 7.4352, lng: 3.9133 } }));
+    const quote = vi.fn(async () => ({ ok: true as const, quoteId: '22222222-2222-4222-8222-222222222222', feeKobo: 80000, etaMin: 32, expiresAt: '2026-12-01T12:00:00Z' }));
+    function deliveryUi(onRedirect = vi.fn()) {
+      localStorage.setItem('fk-cart', JSON.stringify({ lines: { [ef.id]: 2 }, fulfillment: 'delivery' }));
+      preview.mockImplementation(async () => ({ ok: true as const, breakdown: dBreakdown(80000) }));
+      return render(
+        <CartProvider maxQtyPerItem={20} fulfillmentOptions={['delivery', 'pickup']}>
+          <CheckoutFlow menu={[ef]} isOpen closedMessage={null} kitchenAddress="E9/341 Olaogun" kitchenPhone="+2349059445993" prepMinutes={15} preview={preview} onRedirect={onRedirect} kitchen={{ lat: 7.3878, lng: 3.8964 }} locate={locate} quote={quote} />
+        </CartProvider>,
+      );
+    }
+    async function quoted() {
+      await screen.findByLabelText('Full name');
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Adebola Ogunleye' } });
+      fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '0905 944 5993' } });
+      fireEvent.change(screen.getByLabelText('Delivery address'), { target: { value: '12 Bodija Road' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Find on map' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Map' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm pin' }));
+      await screen.findByText(/Delivery ₦800/);
+    }
+    afterEach(() => preview.mockImplementation(async () => ({ ok: true as const, breakdown: breakdown(182843) })));
+
+    test('review needs a confirmed pin first', async () => {
+      deliveryUi();
+      await screen.findByLabelText('Full name');
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Adebola Ogunleye' } });
+      fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '0905 944 5993' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review order' }));
+      expect(await screen.findByText('Confirm your pin on the map to get the delivery price.')).toBeTruthy();
+      expect(preview).not.toHaveBeenCalled();
+    });
+
+    test('review shows the delivery fee and ETA', async () => {
+      deliveryUi();
+      await quoted();
+      fireEvent.click(screen.getByRole('button', { name: 'Review order' }));
+      await screen.findByRole('button', { name: /^Pay / });
+      expect(preview).toHaveBeenCalledWith({ items: [{ id: ef.id, qty: 2 }], fulfillment: 'delivery', quoteId: '22222222-2222-4222-8222-222222222222' });
+      expect(screen.getByText('Delivery to 12 Bodija Road. About 32 min after you pay.')).toBeTruthy();
+    });
+
+    test('QUOTE_EXPIRED shows the new delivery price and pays with the new quote', async () => {
+      const newQuote = { quoteId: '33333333-3333-4333-8333-333333333333', feeKobo: 95000, etaMin: 34, expiresAt: '2026-12-01T12:30:00Z' };
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ ok: false, error: 'QUOTE_EXPIRED', newQuote }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ ok: true, orderRef: 'FK-ABCD', trackingToken: 't'.repeat(43), authorizationUrl: 'https://checkout.paystack.com/x' }));
+      vi.stubGlobal('fetch', fetchMock);
+      const onRedirect = vi.fn();
+      deliveryUi(onRedirect);
+      await quoted();
+      fireEvent.click(screen.getByRole('button', { name: 'Review order' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Pay / }));
+      preview.mockImplementation(async () => ({ ok: true as const, breakdown: dBreakdown(95000) }));
+      expect(await screen.findByRole('heading', { name: 'The delivery price changed' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
+      await waitFor(() => expect(onRedirect).toHaveBeenCalled());
+      const body = JSON.parse(fetchMock.mock.calls[1][1].body);
+      expect(body).toMatchObject({ fulfillment: 'delivery', quoteId: newQuote.quoteId, expectedTotalKobo: 182843 + 95000 });
+      expect(body.deliveryNotes).toBeUndefined(); // no notes typed
+    });
   });
 });

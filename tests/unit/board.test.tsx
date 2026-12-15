@@ -6,7 +6,7 @@ import type { BoardOrder } from '@/server/admin/orders';
 
 const o = (id: string, status: BoardOrder['status'], over: Partial<BoardOrder> = {}): BoardOrder => ({
   id, ref: `FK-${id.toUpperCase().padEnd(4, 'X').slice(0, 4)}`, status, version: 1, fulfillment: 'pickup', createdAt: '2026-12-01T10:00:00Z', paidAt: '2026-12-01T10:01:00Z',
-  items: [{ name: 'Fish', qty: 2 }], totalKobo: 101523, customerName: 'Ade', customerPhone: '+2349059445993', attention: null, attentionNote: null, ...over,
+  items: [{ name: 'Fish', qty: 2 }], totalKobo: 101523, customerName: 'Ade', customerPhone: '+2349059445993', attention: null, attentionNote: null, delivery: null, ...over,
 });
 const initial = { orders: [o('a', 'paid'), o('b', 'paid'), o('c', 'preparing'), o('d', 'ready')], doneToday: [], attention: [] };
 
@@ -81,4 +81,18 @@ test('a system problem shows a banner linking to Today', () => {
 test('the taking-orders switch is a 48px tap target (owner UI rule)', () => {
   render(<Board initial={initial} accepting deps={deps().d} />);
   expect(screen.getByRole('switch', { name: 'Taking orders' }).className).toMatch(/\bh-12\b/);
+});
+
+test('with delivery on, an "On the road" column appears and a rider arriving is flagged on the card', () => {
+  const riding = o('r', 'preparing', { fulfillment: 'delivery', delivery: { status: 'rider_assigned', riderName: 'Tunde', riderPhone: '+2348011111111', provider: 'mock', eta: null } });
+  const road = o('s', 'out_for_delivery', { fulfillment: 'delivery', delivery: { status: 'picked_up', riderName: 'Bayo', riderPhone: '+2348022222222', provider: 'mock', eta: null } });
+  render(<Board initial={{ orders: [riding, road], doneToday: [], attention: [] }} accepting deps={deps().d} deliveryEnabled />);
+  expect(screen.getByRole('tab', { name: /On the road 1/ })).toBeTruthy();
+  const card = screen.getByRole('article', { name: `Order ${riding.ref}` });
+  expect(card.textContent).toMatch(/Rider arriving · Tunde/);
+});
+
+test('without delivery and no orders on the road, there is no fourth column', () => {
+  render(<Board initial={initial} accepting deps={deps().d} />);
+  expect(screen.queryByRole('tab', { name: /On the road/ })).toBeNull();
 });

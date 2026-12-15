@@ -13,6 +13,7 @@ import {
   type Fulfillment,
 } from '@/lib/cart';
 import { whatsappLink } from '@/lib/phone';
+import { trackEvent } from '@/lib/analytics';
 
 const STORAGE_KEY = 'fk-cart';
 const ALL_OPTIONS: Fulfillment[] = ['delivery', 'pickup'];
@@ -74,11 +75,13 @@ export function CartProvider({
   );
 
   const add = useCallback(
-    (id: string) =>
+    (id: string) => {
+      trackEvent('add_to_cart');
       setCart((c) => {
         if (wouldExceedOrderCap(c, maxItemsPerOrder)) setCapHit(true);
         return addItem(c, id, maxQtyPerItem, maxItemsPerOrder);
-      }),
+      });
+    },
     [maxQtyPerItem, maxItemsPerOrder],
   );
   const setQuantity = useCallback(
