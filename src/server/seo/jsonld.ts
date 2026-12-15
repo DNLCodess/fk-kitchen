@@ -78,6 +78,19 @@ export function menuJsonLd(items: MenuItem[]): Record<string, unknown> {
   };
 }
 
+/** FAQ rich-result structured data (FR-39). */
+export function faqJsonLd(faq: { q: string; a: string }[]): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((entry) => ({
+      '@type': 'Question',
+      name: entry.q,
+      acceptedAnswer: { '@type': 'Answer', text: entry.a },
+    })),
+  };
+}
+
 /** An ordered breadcrumb trail with absolute URLs (FR-39). */
 export function breadcrumbJsonLd(trail: { name: string; path: string }[]): Record<string, unknown> {
   return {
