@@ -1,5 +1,6 @@
 import { BUSINESS, absoluteUrl } from '@/lib/site';
-import type { StoreSettings } from '@/server/catalog/types';
+import { seoDescription } from '@/server/catalog/seo';
+import type { MenuItem, StoreSettings } from '@/server/catalog/types';
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -37,4 +38,56 @@ export function restaurantJsonLd(settings: StoreSettings, opts?: { priceRange?: 
     out.geo = { '@type': 'GeoCoordinates', latitude: settings.kitchenLat, longitude: settings.kitchenLng };
   }
   return out;
+}
+
+/** The item node without `@context`, for nesting inside the menu. */
+function menuItemNode(item: MenuItem): Record<string, unknown> {
+  return {
+    '@type': 'MenuItem',
+    name: `${item.name} moinmoin`,
+    description: seoDescription(item),
+    url: absoluteUrl(`/menu/${item.slug}`),
+    image: item.imagePath ?? absoluteUrl('/opengraph-image'),
+    offers: {
+      '@type': 'Offer',
+      price: (item.priceKobo / 100).toFixed(2),
+      priceCurrency: 'NGN',
+      availability: item.isAvailable ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
+    },
+  };
+}
+
+/** A single menu item, for the item page (FR-39). */
+export function menuItemJsonLd(item: MenuItem): Record<string, unknown> {
+  return { '@context': 'https://schema.org', ...menuItemNode(item) };
+}
+
+/** The whole menu as one section of items (FR-39). */
+export function menuJsonLd(items: MenuItem[]): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Menu',
+    name: `${BUSINESS.name} menu`,
+    hasMenuSection: [
+      {
+        '@type': 'MenuSection',
+        name: 'Moinmoin',
+        hasMenuItem: items.map(menuItemNode),
+      },
+    ],
+  };
+}
+
+/** An ordered breadcrumb trail with absolute URLs (FR-39). */
+export function breadcrumbJsonLd(trail: { name: string; path: string }[]): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: trail.map((crumb, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: crumb.name,
+      item: absoluteUrl(crumb.path),
+    })),
+  };
 }
