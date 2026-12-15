@@ -7,6 +7,10 @@ import { getMenu, getStoreSettings } from '@/server/catalog/menu';
 import { getStoreNow } from '@/server/store/now';
 import { Suspense } from 'react';
 import { HomeSkeleton } from '@/components/home/home-skeleton';
+import { JsonLd } from '@/components/seo/json-ld';
+import { restaurantJsonLd } from '@/server/seo/jsonld';
+import { BUSINESS } from '@/lib/site';
+import { formatNaira } from '@/lib/money';
 
 export default function HomePage() {
   return (
@@ -21,9 +25,14 @@ async function Home() {
   const { state, copy } = await getStoreNow(settings);
   const featured = menu.find((m) => m.isFeatured);
   const rest = menu.filter((m) => m !== featured);
+  const prices = menu.map((m) => m.priceKobo);
+  const priceRange = prices.length
+    ? `${formatNaira(Math.min(...prices))}–${formatNaira(Math.max(...prices))}`
+    : BUSINESS.priceRange;
 
   return (
     <>
+      <JsonLd data={restaurantJsonLd(settings, { priceRange })} />
       <Hero
         status={copy.status}
         isOpen={state.isOpen}
